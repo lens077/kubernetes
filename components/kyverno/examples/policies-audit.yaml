@@ -48,6 +48,12 @@ spec:
   evaluation:
     mode: Kubernetes
   failurePolicy: Ignore
+  # 2026-12-05: CNPG 生成的 Pod 含无 resources 的 plugin-barman-cloud init container，
+  # 会被本策略拒绝，导致 operator 无法 patch metadata / 执行 major upgrade。
+  # 仅排除带 cnpg.io/cluster 标签的 Pod，其余工作负载仍强制 requests/limits。
+  matchConditions:
+    - name: exclude-cnpg-managed-pods
+      expression: '!(has(object.metadata.labels) && "cnpg.io/cluster" in object.metadata.labels)'
   matchConstraints:
     resourceRules:
       - apiGroups: [""]
