@@ -9,8 +9,8 @@
 
 | 项 | 值 |
 |---|---|
-| Pangolin 服务端 | **1.27.1**（node3，控制面） |
-| newt 客户端 | **1.20.1**（独立版本线，没有 1.27.1 这个号） |
+| Pangolin 服务端 | **1.27.2**（node3，控制面） |
+| newt 客户端 | **1.21.0**（独立版本线，没有 1.27.x 这个号） |
 | 面板地址 | `https://pangolin.apikv.com`，org=`main` |
 | 管理员凭据 | 执行机本地 `~/.pangolin-admin.env`（`PANGOLIN_ADMIN_EMAIL` / `PANGOLIN_ADMIN_PASSWORD`，**不入库**） |
 | 现有站点 | node1-local=1, node2=5, mac=6, k8s-cluster=11, k1=12, k2=13, k3=14, node3=15, node4=16, node5=17, node6=18 |
@@ -18,7 +18,7 @@
 **命名约定**：站点 `name` 与 `niceId` 都用同一台机器名（例如 `win-dev`），
 不要复用已有名字（会互相顶替）。先问用户确认机器名和要暴露的端口。
 
-**Windows 产物**（1.20.1 release）：`newt_windows_amd64.exe`（大小以 release 页面为准）与
+**Windows 产物**（1.21.0 release）：`newt_windows_amd64.exe`（大小以 release 页面为准）与
 `newt_windows_installer.exe`（17,743,104 B）。官方推荐 installer；本手册用**手动 exe + NSSM 注册服务**，
 因为 installer 是否静默装服务未经本集群验证，而 NSSM 可控、可查、可回滚。
 
@@ -112,7 +112,7 @@ shred -u /tmp/site-resp.json 2>/dev/null || rm -f /tmp/site-resp.json
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$NEWT_VERSION = "1.20.1"
+$NEWT_VERSION = "1.21.0"
 $InstallDir   = "C:\Program Files\Newt"
 $Bin          = "$InstallDir\newt.exe"
 
@@ -122,11 +122,11 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $Url = "https://ghfast.top/https://github.com/fosrl/newt/releases/download/$NEWT_VERSION/newt_windows_amd64.exe"
 Invoke-WebRequest -Uri $Url -OutFile "$Bin" -UseBasicParsing
 
-# 版本校验：必须输出 "Newt version 1.20.1"
+# 版本校验：必须输出 "Newt version 1.21.0"
 & $Bin --version
 ```
 
-若代理也不通，改直连 `https://github.com/fosrl/newt/releases/download/1.20.1/newt_windows_amd64.exe`。
+若代理也不通，改直连 `https://github.com/fosrl/newt/releases/download/1.21.0/newt_windows_amd64.exe`。
 
 **凭据落盘**（把 `NEWT_ID` / `NEWT_SECRET` 换成第 3 步的真实值）：
 
@@ -148,7 +148,7 @@ icacls "$ConfDir" /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI
 $env:NEWT_ID = "__NEWT_ID__"; $env:NEWT_SECRET = "__NEWT_SECRET__"
 $env:PANGOLIN_ENDPOINT = "https://pangolin.apikv.com"
 & $Bin
-# 期望看到：Server version: 1.27.1
+# 期望看到：Server version: 1.27.2
 #           Tunnel connection to server established successfully!
 ```
 
@@ -189,7 +189,7 @@ Get-Service NewtClient        # 期望 Running
 ```powershell
 Get-Service NewtClient
 Get-Content "$ConfDir\stdout.log" -Tail 20
-# 期望：Newt version 1.20.1 / Server version: 1.27.1 /
+# 期望：Newt version 1.21.0 / Server version: 1.27.2 /
 #       Tunnel connection to server established successfully!
 ```
 
@@ -268,7 +268,7 @@ curl -s -b "$COOKIE" -c "$COOKIE" -X PUT \
 | **日志无限增长** | 磁盘被吃 | NSSM 已配 `AppRotateBytes 10MB`；若用 installer，另配轮转 |
 | **siteId 写错/复用旧名** | 远程看到的是别的机器 | 建站点前先 GET sites 查重；站点名与机器名一致 |
 | **代理下载失败** | Invoke-WebRequest 超时 | 去掉 ghfast.top 前缀直连 GitHub；或让用户浏览器下载后拷贝 |
-| **升服务端后客户端告警** | `Newt ping with outdated config version` | 客户端保持 1.20.1；只升服务端会有此告警，成对升级即可 |
+| **升服务端后客户端告警** | `Newt ping with outdated config version` | 客户端保持 1.21.0；只升服务端会有此告警，成对升级即可 |
 
 ---
 
@@ -294,7 +294,7 @@ curl -s -b "$COOKIE" -c "$COOKIE" -X DELETE \
 ## 10. 交付清单（agent 完成后逐条报告）
 
 - [ ] `SITE` 名称、siteId、面板 `online=True`（附 API 或 DB 输出）
-- [ ] Windows 上 `Newt version 1.20.1` 与握手日志片段（含 `Server version: 1.27.1`）
+- [ ] Windows 上 `Newt version 1.21.0` 与握手日志片段（含 `Server version: 1.27.2`）
 - [ ] 服务 `NewtClient` = Running、开机自启、日志有 10MB 轮转
 - [ ] 凭据落盘路径与权限（不要回显 secret 本身）
 - [ ] 若建了资源：资源类型、subdomain/proxyPort、target site/port、远程实测结果

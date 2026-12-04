@@ -46,8 +46,11 @@ spec:
           #           主机级 newt 已覆盖 node2/3/4/5/6 + k1/k2/k3 共 8 台。
           # 2026-11-25: 服务端升 1.27.1，客户端同步 1.20.1（newt 独立版本线，无 1.27.1 这个号）。
           #           8 个客户端全部握手成功，日志见 Newt version 1.20.1 + Tunnel connection established。
+          # 2026-12-04: 服务端升 1.27.2，全部客户端升 1.21.0（先客户端后服务端，因 1.27.2 的
+          #           role-based client settings 只兼容 11-18 之后发布的客户端）。9 台主机级 +
+          #           k8s 内均已握手，见 Newt version 1.21.0 + Server version: 1.27.2。
           # newt 启动时会打印一行 `Server version: <服务端版本>`，版本对不上先看它。
-          image: docker.io/fosrl/newt:1.20.1
+          image: docker.io/fosrl/newt:1.21.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

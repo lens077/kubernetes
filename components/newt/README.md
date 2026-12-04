@@ -100,20 +100,29 @@ curl -s -b <cookie> https://pangolin.apikv.com/api/v1/org/main/sites \
 > 面板 11 个站点（含 2026-11-03 新增的 `node3`/`node4`/`node5`/`node6`）全部 `online=1`。
 > 8 台主机级 newt 与 k8s 内 newt 均报 `Server version: 1.26.0`，服务端 0 条告警。
 
-> **实测结论（2026-11-25，当前版本）**：newt **1.20.1** + Pangolin 服务端 **1.27.1** 配套运行正常，
+> **实测结论（2026-11-25）**：newt **1.20.1** + Pangolin 服务端 **1.27.1** 配套运行正常，
 > 8 个客户端（node2/4/5/6 + k1/k2/k3 + k8s 内）全部握手成功，均见
 > `Newt version 1.20.1` + `Tunnel connection established successfully!`。
 > newt 没有 1.27.1 这个号——服务端与客户端是两条独立版本线，别把服务端号套到客户端。
 
-## 5.1 版本线对照（2026-11-25 复核）
+> **实测结论（2026-12-04，当前版本）**：Pangolin **1.27.2** + newt **1.21.0** 配套升级完成。
+> 9 台主机级（node2/3/4/5/6 + k1/k2/k3，node3 由 1.20.0 补齐）+ k8s 内客户端全部换到 1.21.0，
+> 客户端日志出现 `Newt version 1.21.0` + `Server version: 1.27.2`；
+> 公网 API 与经隧道暴露的 `shop.apikv.com` 均返回 200，升级未造成业务中断。
+> 升级顺序是**先客户端后服务端**（1.27.2 的 role-based client settings 只兼容 11-18 之后发布的客户端）。
+>
+> ⚠️ **node4 遗留**：1.20.1 时期就已每约 3 分钟 `Connection to server lost`，
+> 升级 1.21.0 后依旧；到 Pangolin 的 TCP 443 与 ICMP 均通，问题在 newt 内部数据面 ping（独立待办，非本次升级引入）。
+
+## 5.1 版本线对照（2026-12-04 复核）
 
 **Pangolin 服务端与 newt 客户端是两个独立的版本线**，不要把服务端的号套到客户端上：
 
 | 组件 | 上游 | 当前版本 | 说明 |
 |---|---|---|---|
-| Pangolin（服务端控制面） | [fosrl/pangolin](https://github.com/fosrl/pangolin) | **1.27.1** | 边缘核心已迁至 node3 的 Docker 控制面 |
+| Pangolin（服务端控制面） | [fosrl/pangolin](https://github.com/fosrl/pangolin) | **1.27.2** | 边缘核心在 node3 的 Docker 控制面；2026-12-04 由 1.27.1 升级 |
 | Gerbil（隧道数据面） | [fosrl/gerbil](https://github.com/fosrl/gerbil) | 1.6.0 | 独立版本线，已是最新（`:latest`） |
-| Newt（客户端） | [fosrl/newt](https://github.com/fosrl/newt) | **1.20.1** | 客户端版本线独立，1.27.x 服务端配套 1.20.1；无 1.27.1 这个号 |
+| Newt（客户端） | [fosrl/newt](https://github.com/fosrl/newt) | **1.21.0** | 客户端版本线独立，最新 1.21.0（2026-12-03）；无 1.27.x 这个号 |
 | Badger（Traefik 插件） | [fosrl/badger](https://github.com/fosrl/badger) | **v1.8.0** | 2026-11-03 起已解禁，迁移自动改写并实测加载成功 |
 | Traefik | traefik | v3.8.0 | 2026-11-25 升级，vendored 插件 badger/crowdsec/safeline 全部加载 |
 
@@ -125,7 +134,7 @@ curl -s -b <cookie> https://pangolin.apikv.com/api/v1/org/main/sites \
 
 | 位置 | 形态 | 站点 | 升级方式 |
 |---|---|---|---|
-| k8s 内（`pangolin` ns） | Deployment，镜像 `fosrl/newt:1.20.1` | `k8s-cluster` | 改本目录 manifest → `bash components/newt/install.sh` |
+| k8s 内（`pangolin` ns） | Deployment，镜像 `fosrl/newt:1.21.0` | `k8s-cluster` | 改本目录 manifest → `bash components/newt/install.sh` |
 | 主机级 | `/usr/local/bin/newt` + systemd `newt.service` | `k1`/`k2`/`k3`/`node2` + 云机 `node3`/`node4`/`node5`/`node6`（2026-11-03 新增，siteId 15–18） | 换二进制 → `systemctl restart newt.service` |
 
 主机级 newt 的凭据在 `/home/docker/newt/newt.env`（每台一份），
@@ -134,12 +143,12 @@ curl -s -b <cookie> https://pangolin.apikv.com/api/v1/org/main/sites \
 secret 只在站点创建那一刻回显一次，凭据丢失只能在面板删站重建。
 
 **Windows 客户端**（开发机接入）见同目录 `WINDOWS-CLIENT-RUNBOOK.md`：
-面板建站点 → 下载 `newt_windows_amd64.exe` 1.20.1 → NSSM 注册开机自启 →
+面板建站点 → 下载 `newt_windows_amd64.exe` 1.21.0 → NSSM 注册开机自启 →
 验握手与 `online=True` → 建 HTTP/TCP 资源。注意 newt 是反代，
 资源 target IP 要从 Windows 本机视角写 `127.0.0.1`，不是机器公网 IP。
 
 > **机房拉镜像**：k1/k2/k3 的 containerd 配了一串国内镜像站，个别站对非公开路径会 401。
-> 实测 `fosrl/newt:1.20.1` 能拉到，但**换版本前先在三台节点上 `crictl pull` 预拉**，
+> 实测 `fosrl/newt:1.21.0` 能拉到（2026-12-04 k8s rollout 拉镜像耗时约 2 分钟），但**换版本前先在三台节点上 `crictl pull` 预拉**，
 > 否则 rollout 时可能卡在 `ImagePullBackOff`。
 > GitHub release 下载同理，机房直连不通，走 `https://ghfast.top/https://github.com/...`。
 
