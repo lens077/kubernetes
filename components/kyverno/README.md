@@ -51,4 +51,12 @@ Kyverno 1.20 **彻底删除** legacy `kyverno.io` 策略引擎：旧 `ClusterPol
 
 均保持 Audit 语义（不阻断）；镜像验签保留原 keyless identity + rekor。Helm gate 用 `upgrade.acknowledgeLegacyPoliciesNotEnforced=true` 越过（legacy 对象保留但不执行）。旧 legacy 对象可择机删除。CEL 策略的 `images.*` 变量只用于 image policy，ValidatingPolicy 用 `object.spec.containers`。
 
+## 2026-12-04：require-requests-limits 转 Enforce（Deny）
+
+- `disallow-latest-tag` **保持 Audit**（用户希望应用可用 `:latest`，只告警不阻断）。
+- `require-requests-limits` 切到 `validationActions: [Deny]`，并在 CEL 表达式补 `has(c.resources.limits.cpu)`——此前只检查 memory limit，漏检 CPU limit（F-013）。
+- 前置：A/C 类业务应用的 CPU limits 已在各自 GitOps 源码补齐（blog/scorpius/sumery/libra/ecommerce-frontend/kubernetes components/LyraPass）。
+- 遗留风险：B 类平台组件（kube-system/argocd/openebs 等）仍有容器缺 CPU limits；这些由 Operator/官方 chart 管理，若其 Pod 发生 CREATE/UPDATE 会被 Deny 拒绝。需单独为这些组件补 limits 或为其加 `matchConstraints.excludeResources` 例外后再全面 Enforce。
+- 回滚：把 `validationActions` 改回 `[Audit]` 并重跑 `install.sh`。
+
 ArgoCD 3.6 对 `policies.kyverno.io/*` 新 GVK 没有内置 health check，策略本体虽 `ready=true`，App 仍可能显示 Unknown/Missing。已在 `argocd-cm` 补 4 个 `resource.customizations.health.policies.kyverno.io_*` 脚本（按 `status.conditionStatus.ready` 判定 Healthy/Degraded/Progressing），values 源见 `components/argo/values-cel-health.yaml`。ecommerce 项目还需在 AppProject 白名单放行 `policies.kyverno.io/NamespacedImageValidatingPolicy`，否则 `ecommerce-kyverno` 会 SyncError。

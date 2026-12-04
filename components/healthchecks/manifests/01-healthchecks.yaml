@@ -94,7 +94,7 @@ spec:
             - { name: data, mountPath: /data }
           resources:
             requests: { cpu: 25m, memory: 128Mi }
-            limits: { memory: 512Mi }
+            limits: { cpu: 100m, memory: 512Mi }
       volumes:
         - name: data
           persistentVolumeClaim:

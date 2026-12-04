@@ -92,4 +92,4 @@ spec:
             allowPrivilegeEscalation: false
           resources:
             requests: { cpu: 50m, memory: 256Mi }
-            limits: { memory: 768Mi }
+            limits: { cpu: 100m, memory: 768Mi }

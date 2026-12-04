@@ -38,7 +38,8 @@ spec:
 
 ---
 # CEL (ValidatingPolicy) migration of legacy ClusterPolicy/require-requests-limits.
-# Original pattern required cpu+memory requests and memory limit (Audit).
+# 2026-12-04: enforced (Deny) — requires cpu+memory requests AND cpu+memory limits.
+# All business workloads had CPU limits added in their GitOps sources before this switch.
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:
@@ -53,7 +54,7 @@ spec:
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
         resources: ["pods"]
-  validationActions: [Audit]
+  validationActions: [Deny]
   autogen:
     podControllers:
       controllers:
@@ -70,9 +71,10 @@ spec:
         (object.spec.?containers.orValue([]) + object.spec.?initContainers.orValue([]) +
          object.spec.?ephemeralContainers.orValue([]))
   validations:
-    - message: "containers must define CPU/memory requests and limits"
+    - message: "containers must define CPU/memory requests and limits (incl. cpu limit)"
       expression: >-
         variables.allContainers.all(c,
           has(c.resources) && has(c.resources.requests) &&
           has(c.resources.requests.cpu) && has(c.resources.requests.memory) &&
-          has(c.resources.limits) && has(c.resources.limits.memory))
+          has(c.resources.limits) && has(c.resources.limits.cpu) &&
+          has(c.resources.limits.memory))

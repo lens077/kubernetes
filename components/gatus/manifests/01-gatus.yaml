@@ -89,7 +89,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
           resources:
             requests: { cpu: 25m, memory: 48Mi }
-            limits: { memory: 192Mi }
+            limits: { cpu: 100m, memory: 192Mi }
       volumes:
         - name: config
           configMap:
