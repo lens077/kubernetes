@@ -70,6 +70,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          # 本 workflow 没有 actions/checkout，工作目录不是 git 仓库；
+          # gh 靠 GH_REPO 推断目标仓库，否则 issue 步骤会报 "not a git repository"。
+          GH_REPO: ${{ github.repository }}
           DETAILS: ${{ steps.probe.outputs.details }}
           FAILED: ${{ steps.probe.outputs.failed }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -103,7 +106,7 @@ jobs:
           fi
 
           if [[ -n "$issue" ]]; then
-            gh issue comment "$issue" --body "外部探针已恢复，全部端点可达。自动关闭。\n\n${DETAILS}"
+            gh issue comment "$issue" --body "$(printf '外部探针已恢复，全部端点可达。自动关闭。\n\n%s' "$DETAILS")"
             gh issue close "$issue" --comment 'Recovered: external dead-man probe all green.'
             echo "已关闭 issue #$issue"
           else
