@@ -129,6 +129,10 @@ Cilium 的当前 values、机器相关调优与在线升级手顺见 [`bootstrap
 
 - [给 ArgoCD 换 TLS 入口：Cilium Gateway、TLSRoute 与一个绕不过的 ALPN 坑](https://blog.apikv.com/blog/argocd-tls-entrypoint/) —— `components/argo` 的 `mode-tls.sh` / `mode-http.sh` 两种模式，就是这篇文章里那场排查的产物。核心结论：TLS 改造解决加密与证书，解决不了原生 gRPC，后者只能靠 L4 passthrough。
 
+**镜像分发**
+
+- [镜像拉取从 8.8 秒到 102 毫秒，然后我把整个 80 阶段搞挂了：Spegel P2P 缓存的三个默认值](https://blog.apikv.com/blog/spegel-p2p-image-cache/) —— `components/spegel` 的 `containerdMirrorAdd: false` 与 certs.d 归属，是这篇文章里那次 `ImagePullBackOff` 事故的产物。三个默认值：接管 certs.d 会挪走镜像站、hostPort 30020 撞 NodePort 范围、关掉它不能用 `hostPort: 0`。
+
 **可观测链路**
 
 - [Kubernetes 部署 OpenTelemetry Collector 到后端示例](https://blog.apikv.com/blog/otel-collector-on-kubernetes/) —— 早期用 otel-collector 导出到 Jaeger 的做法。**注意**：当前 `components/opentelemetry` 已改为 metrics / logs / traces 分别写入集群内 VictoriaMetrics / VictoriaLogs / VictoriaTraces，不再导出到集群外的 Jaeger；另注意容器 stdout 不走这个 Collector，由 Vector DaemonSet 直接写 VictoriaLogs。这篇文章读作演进起点，不是现状。
