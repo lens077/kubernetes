@@ -121,6 +121,31 @@ Cilium 的当前 values、机器相关调优与在线升级手顺见 [`bootstrap
 
 每个组件 README 的「本集群取舍」一节，记录的就是在这些约束下**为什么这么配**。
 
+## 相关文章
+
+组件 README 写的是「怎么配、为什么这么配」；下面这些文章写的是**踩坑过程**——一个配置为什么长成现在这样，往往是先被某个问题打了一顿。
+
+**ArgoCD 入口**
+
+- [给 ArgoCD 换 TLS 入口：Cilium Gateway、TLSRoute 与一个绕不过的 ALPN 坑](https://blog.apikv.com/blog/argocd-tls-entrypoint/) —— `components/argo` 的 `mode-tls.sh` / `mode-http.sh` 两种模式，就是这篇文章里那场排查的产物。核心结论：TLS 改造解决加密与证书，解决不了原生 gRPC，后者只能靠 L4 passthrough。
+
+**可观测链路**
+
+- [Kubernetes 部署 OpenTelemetry Collector 到后端示例](https://blog.apikv.com/blog/otel-collector-on-kubernetes/) —— 早期用 otel-collector 导出到 Jaeger 的做法。**注意**：当前 `components/opentelemetry` 已改为 metrics / logs / traces 分别写入集群内 VictoriaMetrics / VictoriaLogs / VictoriaTraces，不再导出到集群外的 Jaeger；另注意容器 stdout 不走这个 Collector，由 Vector DaemonSet 直接写 VictoriaLogs。这篇文章读作演进起点，不是现状。
+- [Kubernetes 安装 Jaeger Operator](https://blog.apikv.com/blog/jaeger-operator-on-kubernetes/) —— 用 Operator 装 Jaeger v1。**注意**：`components/jaeger` 现在用的是 Jaeger v2 all-in-one + badger 本地卷，且 2026-09-03 起已被 `components/victoria-traces` 取代为次选；Operator 方案本文没有采用。
+- [DevOps 开发与运维的可观测性应用实践](https://blog.apikv.com/blog/golang-opentelemetry-observability/) —— Go 侧的 OTel 埋点，对应 `components/opentelemetry` 的客户端部分。
+
+**GitOps 与凭据**
+
+- [GitOps 篇 01：用 Gitleaks 阻止凭据进入 Git 历史](https://blog.apikv.com/blog/%E5%85%A8%E6%A0%88%E7%94%B5%E5%95%86%E5%BE%AE%E6%9C%8D%E5%8A%A1/gitops%E7%AF%87-01-gitleaks%E9%98%BB%E6%AD%A2%E5%87%AD%E6%8D%AE%E8%BF%9B%E5%85%A5git%E5%8E%86%E5%8F%B2/) —— 凭据在进入 Git 之前就该被拦下；集群侧对应的存储是 `components/openbao` + `components/external-secrets`。
+- [把静态站发到三个地方：Cloudflare、EdgeOne 与 Kubernetes 的 GitOps 流水线](https://blog.apikv.com/blog/virgo-three-origin-delivery/) —— 用 ArgoCD 管一个真实站点的三地发布。
+
+**公网入口**
+
+- [把家里的 Mac 接到公网：Pangolin 服务端部署与 Newt 自启动实战](https://blog.apikv.com/blog/pangolin-macos-newt-launchd/) —— `components/newt` 的对端：Pangolin 服务端怎么部署、Newt 怎么自启。
+
+> 其余涉及 Cilium CNP、AppArmor、Pangolin WAF 的文章讲的是**另外的集群**（kubeadm 三节点 arm64 的 control-tower、三节点 k3s），与本仓的 amd64 单控制面集群不是同一套，不在此列——技术可借鉴，配置不可照搬。
+
 ## 验收
 
 ```bash
