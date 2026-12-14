@@ -50,7 +50,7 @@ spec:
           #           role-based client settings 只兼容 11-18 之后发布的客户端）。9 台主机级 +
           #           k8s 内均已握手，见 Newt version 1.21.0 + Server version: 1.27.2。
           # newt 启动时会打印一行 `Server version: <服务端版本>`，版本对不上先看它。
-          image: docker.io/fosrl/newt:1.21.0
+          image: docker.io/fosrl/newt:1.22.2
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
