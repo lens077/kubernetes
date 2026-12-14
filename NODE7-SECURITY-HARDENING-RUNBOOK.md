@@ -53,28 +53,37 @@ ssh node7 '/usr/sbin/sshd -T | grep -iE "^(port|passwordauthentication|permitroo
 
 ---
 
-## 2. newt 隧道接入（node7 做主机级客户端）
+## 2. newt 隧道接入（node7 同时是服务端 + 主机级 newt 客户端）
+
+> **2026-12-14 补装完成**：此前迁移只 upgraded 了既有 9 套客户端、没有给 node7 本身建站点，
+> 所以面板站点列表里一直缺 node7（服务端角色不等于 newt 客户端）。现已建站 `node7=siteId 22`，
+> 安装主机级 newt 1.22.2 并自连本机公网入口 `https://pangolin.apikv.com`（本机 HTTPS 自连 200，hairpin 正常）。
+> 当前无 target 指向 siteId 22，因此这次补装只补齐站点形态、不改变任何业务路由。
 
 node7 用**主机级 newt**（systemd 服务），不是 k8s 里的 Deployment。在本机（有 SSH alias + 面板凭据）执行：
 
 ```bash
 cd /Users/sumery/lens077/kubernetes/components/newt
-./newt-host.sh add node7     # 建站点(若缺) → 下发二进制+凭据+systemd → 验证握手与 online
-./newt-host.sh list          # 面板全站点 online 巡检
+NEWT_VERSION=1.22.2 ./newt-host.sh add node7   # 幂等：站点已存在则复用本机凭据，不会重建
+./newt-host.sh list                            # 面板全站点 online 巡检
 ```
 
 **前置条件 / 必须知道：**
 - 面板管理员凭据放 `~/.pangolin-admin.env`（`PANGOLIN_ADMIN_EMAIL` / `PANGOLIN_ADMIN_PASSWORD`，不入库）。
-- **secret 只在建站那一刻回显一次**，落在 node7 的 `/home/docker/newt/newt.env`（0600）。丢了只能面板删站重建。
-- 版本线（2026-12-04 实测）：Pangolin 服务端 **1.27.2** / newt 客户端 **1.21.0**，两者独立版本线，升级顺序**先客户端后服务端**。`newt-host.sh` 已钉 `NEWT_VERSION=1.21.0`。
+- **secret 只在建站那一刻回显一次**，落在 node7 的 `/home/docker/newt/newt.env`（0600，已就位）。丢了只能面板删站重建。
+- 版本线（2026-12-14 实测）：Pangolin 服务端 **1.28.3** / newt 客户端 **1.22.2**，两者独立版本线，升级顺序**先客户端后服务端**。`newt-host.sh` 默认 `NEWT_VERSION=1.22.2`（可用环境变量覆盖）。
 - 云机拉 GitHub 不通，`newt-host.sh` 内置 `ghfast.top` 代理前缀。
 - **ufw 默认 allow outgoing**，newt 是纯出站 WireGuard 客户端、不监听端口，所以不用为隧道额外放行入站；但也**不要**为"方便"去关 ufw 或开 22。
+- 端点占用不冲突：gerbil 的 docker-proxy 监听 UDP 51820/21820，newt 是出站客户端用临时源端口。
 - 验证判据（缺一不可）：
   ```bash
-  ssh node7 'journalctl -u newt.service -n 30 --no-pager'   # 期望 Tunnel connection established + Server version: 1.27.2
-  ./newt-host.sh list                                       # node7 online=1
+  ssh node7 'journalctl -u newt.service -n 30 --no-pager'   # 期望 Newt version 1.22.2 / Server version: 1.28.3 / Tunnel connection established
+  ./newt-host.sh list                                       # node7 siteId=22 online=True
   ```
   **别把 `systemctl is-active newt` 当隧道通了** —— 参数错时进程会打印 usage 后退出再被拉起，看着"active"。
+  面板 `online` 由心跳刷新，握手成功后可能滞后数秒；`newt-host.sh` 现会重试等待 30s 再判失败。
+- 建站前备份：node7 `/home/docker/pangolin/config/db/backups/db_before-self-newt-20261214T050212Z.sqlite`
+  （`sqlite3.backup()` 一致性快照）+ `/root/self-newt-sites-before-20261214T050212Z.txt`（原 12 站点清单）。
 
 ---
 
@@ -107,12 +116,12 @@ ssh node7 'grep -i "Ban " /var/log/fail2ban.log | tail'       # 确认来源与�
 
 按序排查：
 1. 进程与日志：`ssh node7 'journalctl -u newt.service -n 50 --no-pager'`。
-   - `Tunnel connection established` + `Server version: 1.27.2` → 正常。
+   - `Tunnel connection established` + `Server version: 1.28.3` → 正常。
    - 反复 `Connection to server lost` → 查 node7 到 `pangolin.apikv.com:443` 的连通（`ssh node7 'curl -sv telnet://pangolin.apikv.com:443'`），参考 node4 的同类遗留问题。
    - `flag provided but not defined: -endpoint` → 版本拉错（拉成 1.5.x），核对二进制版本。
 2. 凭据：`ssh node7 'cat /home/docker/newt/newt.env'`（含 secret，**别贴到对话/仓库**）；缺失或错 → 面板删站重建。
 3. 面板：`./newt-host.sh list` 看 `online`；同一凭据两个进程会互相顶替，确认只有一个 newt 在跑。
-4. 版本配平：`Newt version 1.21.0` 与 `Server version 1.27.2` 都要对；服务端升级会断隧道几秒后自愈，**此时不要手动 restart 客户端**。
+4. 版本配平：`Newt version 1.22.2` 与 `Server version 1.28.3` 都要对；服务端升级会断隧道几秒后自愈，**此时不要手动 restart 客户端**。
 
 ### 3.4 审计 / 可疑登录排查
 

@@ -116,6 +116,10 @@ curl -s -b <cookie> https://pangolin.apikv.com/api/v1/org/main/sites \
 
 ## 5.1 版本线对照（2026-12-04 复核）
 
+> **2026-12-14 当前实际值：Pangolin 服务端 1.28.3 / newt 客户端 1.22.2**（node7 自连站点 `siteId=22` 亦为 1.22.2，
+> 面板已 online）。下表与本节的"当前版本"措辞均记录 2026-12-04 当时的版本线，保留作历史对照；
+> `newt-host.sh` 默认版本已跟随全 fleet 更新为 1.22.2（可用 `NEWT_VERSION` 覆盖）。
+
 **Pangolin 服务端与 newt 客户端是两个独立的版本线**，不要把服务端的号套到客户端上：
 
 | 组件 | 上游 | 当前版本 | 说明 |

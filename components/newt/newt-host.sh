@@ -19,7 +19,7 @@
 
 set -euo pipefail
 
-NEWT_VERSION="1.21.0"                      # 与 components/newt/README.md 版本线对照保持一致（配套 Pangolin 1.27.2）
+NEWT_VERSION="${NEWT_VERSION:-1.22.2}"     # 2026-12-12 全 fleet 已升 1.22.2（服务端 1.28.3）；可用环境变量覆盖
 ENDPOINT="https://pangolin.apikv.com"
 ORG="main"
 ADMIN_ENV="${PANGOLIN_ADMIN_ENV:-$HOME/.pangolin-admin.env}"
@@ -93,9 +93,14 @@ cmd_add() {
   ssh "$host" 'systemctl is-active newt' >/dev/null || die "服务未运行"
   ssh "$host" "journalctl -u newt -n 20 --no-pager | grep -q 'Tunnel connection to server established successfully!'" \
     || die "日志无握手成功（别拿 Running 当通了，见 components/newt/README.md §6）"
-  local online
-  online=$(api GET "/site/$sid" | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['online'])")
-  [[ "$online" == "True" ]] || die "面板站点未 online"
+  # 面板 online 靠心跳刷新：新建站点握手成功后仍可能滞后数秒，重试 30s 避免误判失败
+  local online=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    online=$(api GET "/site/$sid" | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['online'])")
+    [[ "$online" == "True" ]] && break
+    sleep 3
+  done
+  [[ "$online" == "True" ]] || die "面板站点未 online（已等待 30s）"
   echo "✔ $host 完成：隧道握手 OK，面板 online=True（siteId $sid）"
 }
 

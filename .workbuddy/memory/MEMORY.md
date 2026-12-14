@@ -5,7 +5,7 @@
 ## 拓扑速记
 - SSH：k1/k2/k3（机房 10.10.21.161-163，4C/9.3GiB/单 150G 机械盘），node1–node7（云）。边缘入口 2026-12-12 起 **node7**（106.55.46.23:38413，pangolin 1.28.3+traefik 3.8.0+crowdsec+SafeLine，12 容器）；node3 退为业务后端 + newt(site15)，DNS `*.apikv.com` 已切 node7；node1 退役仅留 bouncer+fail2ban。
 - **单控制面 k1**（etcd 单成员）；API `https://211.144.221.229:6443` 公网 NAT 到 k1，无内部 VIP；k3 内核 7.0.0-38（k1/k2=48）。本地 `kubectl` 已可用（`~/.kube/config`）；IO 风暴期改 k1 内网 `KUBECONFIG=/etc/kubernetes/admin.conf`。
-- siteId：1=node1-local(local)、5=node2、6=mac、11=k8s、12=k1、13=k2、14=k3、15=node3、19=Windows(长期离线)。站点 online 读 node3 `python3 /root/check_sites.py`（node1 同名脚本读冻结旧 db，结论过期）。
+- siteId：1=node1-local(local)、5=node2、6=mac、11=k8s、12=k1、13=k2、14=k3、15=node3、19=Windows(长期离线)、20=node1(退役但客户端在线)、21=mac、22=node7(12-14 补装 self-newt；node7 同时是 Pangolin 服务端+主机级 newt 客户端，暂无 target 指向)。站点 online 以 node7 服务端为准：本机 `components/newt/newt-host.sh list`（node3 / node1 的 `check_sites.py` 读冻结旧 db，结论过期）。
 
 ## 必查铁律
 - 迁入口：①云防火墙（Lighthouse）放行 UDP 51820/21820/30003 + TCP 30001,2,4,5（ufw≠云防火墙，缺 UDP→newt 全断→502，`nc -u` 假成功，判据 `tcpdump -ni any udp port 51820`）；②`:latest` 镜像须 node3 save→node7 load（漂移致 WG 异常）；③切 DNS 后各机 flush-caches + restart newt，k8s rollout restart deploy/newt，判据 `Server version: 1.28.3`；④清 `/tmp/newt-*` 孤儿进程（`pkill -x newt` 杀不到）。
@@ -31,6 +31,11 @@
 
 ## 任务文档生命周期（强制）
 进度只写 `TODO.md`；`tasks/*.md` 用 `Status:` 头不放复选框。收尾五件事：计划文档勾验收+完成自检带证据 → 关联文档同步 → tasks 索引 → 当日日志 append → 两个门禁退出码 0。
+
+## 可观测性工程证据治理（强制，R7-03.1 事故教训）
+- 目录 `可观测性系统工程增强/` 曾因**多 Agent 并发写同一证据目录**导致 EV ID 重复、文件被覆盖、manifest 失效（R7-03：EV-R7-011..014 被两批采集复用，第一批原始字节永久不可恢复）。铁律：①同一证据目录同一时间仅一个写入者；②每任务启动前分配唯一 EV ID 区间（EV-R7-023 起留给 R7-04）；③独立脚本+独立临时文件前缀；④证据写完再串行追加账本；⑤已登记 EV 文件禁止覆盖（覆盖=不可恢复）；⑥完成即建不可变哈希快照；⑦并行 Agent 只读写彼此独立目录。
+- canonical 判据：`evidence-ledger.jsonl` append-only，canonical=每 ID 最新条目（由 EV-R7-021 声明），哈希校验只对 canonical；重复记录报告不静默丢弃；**不以 mtime 单独定 canonical**，要内容比对交叉确认。核验脚本 `tools/r7_03_1_integrity_check.py`（只读）。收口产物 `r7-03-1-{evidence-integrity-report.md,duplicate-evidence-matrix.csv,canonical-evidence-map.json,hash-manifest.txt}`。
+- 权威链：`r7-03-consolidated-report.md` + `r7-consolidated-hash-manifest.txt`（103 行账本 SHA `47d4e0d6…`）。历史 `r7-03-hash-manifest.txt` 标 `PARTIAL_CONCURRENT_WRITE` 且两哈希 STALE——保留不删、不把 PARTIAL 改 PASS。R7-03.1 结论 DONE(带历史限制)，具备 R7-04 证据基础但不等于授权。
 
 ## 待决策
 - `context/decisions/proposed/2026-12-14-control-plane-ha-deferred.md`：P2 先做 API 层冗余，完整 stacked-etcd 三节点择窗口；`2026-12-12-etcd-dedicated-disk-deferred.md`：etcd SSD 搁置。

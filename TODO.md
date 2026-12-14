@@ -23,6 +23,21 @@
 - [x] **casdoor/PG 证书监控补强（12-14，用户选方案 A：Gatus 外部探测）**：Gatus（集群 ops/gatus，v5.36.0）ConfigMap `gatus-config` 的 `endpoints.yaml` 已有 `public-edge_casdoor` 探针（探 `/api/health`），本次三处改动：①修正过时注释（原误写"node1 本地站点"，实为 node3→newt site15→node7 隧道暴露、11-25~12-14 崩 4476 次）；②给其加 `[BODY].status == ok`（防反代 200 假活）；③新增独立探针 `casdoor-pg-cert-expiry`（6h 间隔、阈值 `[CERTIFICATE_EXPIRATION] > 720h` 提前 30 天预警）。**关键事实**：casdoor 公网证书 = node7 边缘证书 = node3 PG `server.crt` 同一张（指纹 B6FC…FDA6、到期 2027-03-14 已三处核对），故探 casdoor 域名证书即探 PG 证书；当前剩余 2180h(90.8d)，阈值 720h 健康不触发、临期会提前告警。apply 后 `rollout restart deployment/gatus` 加载；验证 33 探针全健康、2 条 casdoor 断言全 True、业务 7 域名全 200 + WAF 403。备份：本机 `.workbuddy/backup/gatus-config-before-casdoor-monitor-20261214.yaml` + 集群 `cm/gatus-config-backup-casdoor-20261214`。方案 B（node3 本地 timer）未采纳。
 - [x] **Gatus 两个既有小问题修复（12-14，用户授权"补上对应的"）**：①补容器 cpu limit——deploy/gatus 原有 `requests.cpu=25m` + `limits.memory=192Mi` 独缺 cpu limit（rollout 报 `Policy require-requests-limits failed`），patch 加 `limits.cpu=200m`（8x request，宽松避免 Go GC/启动尖峰 throttle），滚动后新 Pod `limits: cpu 200m/192Mi`、33 探针全健康，备份本机 `.workbuddy/backup/gatus-deploy-before-cpu-limit-20261214.yaml`。②修 `gatus.apikv.com/` 根 404——根因是 Pangolin 侧从未建 gatus 资源（DNS 正常指向 node7，但 `matched: []`，Gatus 集群内走 `status.dev.test` HTTPRoute），经用户选"公网暴露+SSO保护"：用 Pangolin 管理 API（`/api/v1/auth/login` + `X-CSRF-Token: x-csrf-protection`，脚本先例在相邻 docker-deploy 仓 `pangolin/reconcile-k8s-dev-resources.sh`）建 `resourceId=95` gatus.apikv.com、`sso=true`（自动 policy 84）、`tlsServerName`/`setHostHeader=status.dev.test`（关键：集群 HTTPRoute hostname 只认这个，实测 gatus.apikv.com/gatus.dev.test 打 Gateway 均 404）、target siteId=11→10.10.31.240:443 method=https。验证：匿名根路径 404→**401**（SSO 在拦）；临时关 SSO 后公网根路径 **200**+完整 dashboard、status API 200，证明底层链路正确，随即恢复 SSO（匿名 401，终态 sso=1/enabled=1）。备份：Pangolin db 容器内 `/app/config/db/db.sqlite.bak-before-gatus-20261214`（427M，quick_check=ok，基线 gatus=0）。⚠️ 注意 Gatus web 本身无鉴权，公网安全完全依赖 Pangolin SSO，**不要误关 resource 95 的 sso**。
 
+## 2026-12-14 · node7 补装 self-newt（服务端 + 客户端双角色）
+
+- [x] **面板缺 node7 站点根因与补装**：RUNBOOK §2 原写"node7 做主机级 newt 客户端"只是 12-12 计划，
+      迁移实际只升级既有 9 套客户端、从未为 node7 本身建站（DB 12 站点无 node7，主机无 `/usr/local/bin/newt`、
+      `/home/docker/newt/newt.env`、`newt.service`、newt 进程），截图即真实状态。**用户决策"补装 self-newt"后**：
+      先 `sqlite3.backup()` 快照 node7 Pangolin DB 到 `/home/docker/pangolin/config/db/backups/db_before-self-newt-20261214T050212Z.sqlite`
+      + 原 12 站点清单到 `/root/self-newt-sites-before-20261214T050212Z.txt`；`newt-host.sh` 默认版本 1.21.0→1.22.2
+      （保留 `NEWT_VERSION` 覆盖），执行 `NEWT_VERSION=1.22.2 ./newt-host.sh add node7`，建站 `siteId=22`、
+      1.22.2 主机级 newt 通过 ghfast.top 下载、systemd 开机自启，自连本机公网 `pangolin.apikv.com`（HTTPS hairpin 200）。
+      验证：`Newt version 1.22.2` + `Server version: 1.28.3` + `Tunnel connection established` + 面板 `node7 siteId=22 online=True`。
+      `add` 首跑因 6s 内心跳未刷新误报"面板未 online"（站点随后即 online），脚本已改为重试等待 30s。
+      当前 0 个 target 指向 siteId 22，仅补齐站点形态、不改业务路由；UDP 51820/21820 由 gerbil 占用、newt 出站用临时端口不冲突。
+      真相源同步：`context/team/topology.md`（siteId 22 + 13 站点/12 online）、`NODE7-SECURITY-HARDENING-RUNBOOK.md` §2/§3.3、
+      `components/newt/README.md` §5.1 当前值注记、`.workbuddy/memory/MEMORY.md`。
+
 ## 2026-12-12 · d.apikv.com 总控制台退役（完全清理）
 
 - [x] 页面本体：集群 `sites` 命名空间删除 `deploy/homepage`(2副本)、`svc/homepage`、`secret/homepage-secret`、两条 `d.apikv.com` HTTPRoute；Pangolin 删除资源 `d-console`(rid 74, SSO 墙)及其 target 99（DB 先 `backup()` 一致性快照至 `db.sqlite.bak-before-dconsole-delete-20261212-093656`，`foreign_keys=ON` 级联，policy 74 属另一资源 `palserver pdapi` 未动）。

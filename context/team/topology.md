@@ -32,8 +32,9 @@ description: 节点 / siteId / 边缘入口 / 操作位置的唯一事实表
 ## siteId（Pangolin）
 
 `node1-local=1(local)`、`node2=5`、`mac=6`、`k8s-cluster=11`、`k1=12`、`k2=13`、`k3=14`、
-`node3=15`、`node4=16`、`node5=17`、`node6=18`、`Windows=19`（长期离线）、`node1=20`、`mac=21`。
-面板 API（`components/newt/newt-host.sh list`）当前 9 站点 online；Windows(19)、node1(20) 退役/离线。
+`node3=15`、`node4=16`、`node5=17`、`node6=18`、`Windows=19`（长期离线）、`node1=20`、`mac=21`、
+`node7=22`（12-14 补装自连 newt；node7 同时是 Pangolin 服务端 + 主机级 newt 客户端，暂无 target 指向）。
+面板 API（`components/newt/newt-host.sh list`）共 13 站点、当前 12 站点 online；仅 Windows(19) 离线、node1(20) 退役但客户端仍在线。
 mac(21) 由 LaunchAgent `com.fosrl.newt`（`keepalive|runatload`）托管，切换后 12-12 13:33 已自愈重连
 Pangolin 1.28.3、面板 online=True，重启可自动拉起。
 ⚠️ 站点 online 现在以 **node7** 服务端为准：`docker exec pangolin node -e '...读 /app/config/db/db.sqlite'`，
