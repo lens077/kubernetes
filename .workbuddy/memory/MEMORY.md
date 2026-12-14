@@ -1,51 +1,39 @@
 # 项目长期记忆 —— kubernetes 集群
 
-## 拓扑与操作位置
-- SSH（`~/.ssh/config`）：node1–node6 + k1/k2/k3。**边缘核心自 2026-11-12 已从 node1 迁到 node3**（`193.112.22.183`，SSH 端口 34125）。node3 = pangolin+gerbil+traefik+crowdsec（无 newt 客户端）+ SafeLine 七容器 + casdoor/postgres/ntfy/webhook/redis-gorse/licensed + 静态站点。node1 已退役：0 容器、80/443 空闲，仅留 `crowdsec-firewall-bouncer`（指中心 LAPI）+ `fail2ban`。
-- 站点 siteId：node1-local=1(local)、node2=5、mac=6、k8s-cluster=11、k1=12、k2=13、k3=14、node3=15、node4=16、node5=17、node6=18、Windows=19(离线)。现存 11 站点全 online，仅 Windows(19) 长期离线。
-- 主机 newt：`~/.local/bin`→`/usr/local/bin/newt` + `newt.service`，凭据 `/home/docker/newt/newt.env`；k8s 内 newt Deployment siteId 11。`add|remove|list` 走 `components/newt/newt-host.sh`，面板凭据 `~/.pangolin-admin.env`。
-- 云↔机房无 L3 通路；本地 Mac `~/.kube/config` 无 creds；组件安装须在 k1 `/root/kubernetes/`，凭据 `/var/lib/k8s-installer/creds/`，`KUBECONFIG=/etc/kubernetes/admin.conf`。
-- 站点 online 直读 node3 `python3 /root/check_sites.py`（读 sites 表）。⚠️ node1 上同名脚本读的是割接时冻结的旧 db，结论过期。
+> 真相源：拓扑 `context/team/topology.md`+`hosts/`；规范 `context/INDEX.md`；进度 `TODO.md`；版本 `context/team/upgrade-order.md`。以下只记易踩坑与判据，细节看文末索引。
 
-## 版本线（易混）
-Pangolin 1.27.1｜newt 1.20.1｜Gerbil 1.6.0｜Traefik v3.8.0｜CrowdSec v1.8.2｜Badger v1.8.0（本地 vendor，零外部依赖，根治「拉不到 zip→全 404」）。升服务端前先升所有客户端，否则 `Newt ping outdated config version`；服务端重启断隧道几秒、客户端 502 自愈，别手动重启客户端。判据：客户端 `Tunnel connection established` + `Server version` 匹配（别拿 Pod Running 当通了）。schema 迁移用 `sqlite3.backup()` 做一致性快照。
+## 拓扑速记
+- SSH：k1/k2/k3（机房 10.10.21.161-163，4C/9.3GiB/单 150G 机械盘），node1–node7（云）。边缘入口 2026-12-12 起 **node7**（106.55.46.23:38413，pangolin 1.28.3+traefik 3.8.0+crowdsec+SafeLine，12 容器）；node3 退为业务后端 + newt(site15)，DNS `*.apikv.com` 已切 node7；node1 退役仅留 bouncer+fail2ban。
+- **单控制面 k1**（etcd 单成员）；API `https://211.144.221.229:6443` 公网 NAT 到 k1，无内部 VIP；k3 内核 7.0.0-38（k1/k2=48）。本地 `kubectl` 已可用（`~/.kube/config`）；IO 风暴期改 k1 内网 `KUBECONFIG=/etc/kubernetes/admin.conf`。
+- siteId：1=node1-local(local)、5=node2、6=mac、11=k8s、12=k1、13=k2、14=k3、15=node3、19=Windows(长期离线)。站点 online 读 node3 `python3 /root/check_sites.py`（node1 同名脚本读冻结旧 db，结论过期）。
 
-## 边缘安全栈（node3）
-- 插件 vendored 在 `/home/docker/pangolin/config/traefik/plugins-local/`，`experimental.localPlugins`：badger + crowdsec-bouncer-traefik-plugin v1.7.1 + chaitin/traefik-safeline（本地 patch）。明细 `PROVENANCE.txt`。
-- 链序：`websecure` 入口点 crowdsec → safeline → compress（唯一声明处）。CrowdSec `*Block` 均 false、SafeLine 出错均 fail-open。
-- ✅ fail-open 根治：safeline.go `PoolSize 100→8`（→~440 连接压 detector），备份 `safeline.go.bak-poolsize100-20261110`。判据：`access.log` 近 3000 条 `DownstreamStatus:403` 为 0 = WAF 全放行。
-- Gatus `public-edge/safeline-waf-liveness` 探 `https://shop.apikv.com/.git/config`，条件 `[STATUS]==403`+`[BODY].code==403`+`[BODY].success==false`。
-- `cscli bouncers delete "name@IP"` 会连带删同名活跃实例（踩过 6 个一度 403）；`name@<ip>` 孪生记录是反代后方正常行为（auto_created=True），无后缀那条才持 api key，别清。
-- `crowdsec.apikv.com` 挂 `crowdsec-lapi-allowlist`（5 个固定 IP），名单外返回 9B `Forbidden` 属正常，别当 WAF 故障。
+## 必查铁律
+- 迁入口：①云防火墙（Lighthouse）放行 UDP 51820/21820/30003 + TCP 30001,2,4,5（ufw≠云防火墙，缺 UDP→newt 全断→502，`nc -u` 假成功，判据 `tcpdump -ni any udp port 51820`）；②`:latest` 镜像须 node3 save→node7 load（漂移致 WG 异常）；③切 DNS 后各机 flush-caches + restart newt，k8s rollout restart deploy/newt，判据 `Server version: 1.28.3`；④清 `/tmp/newt-*` 孤儿进程（`pkill -x newt` 杀不到）。
+- 升服务端前先升所有 newt；Pangolin 与 newt 版本线独立（newt 最新 1.22.2，没有 1.28.3）。1.28.x 端口：3000 API / 3001 internal / 3002 UI / 3005 AI。schema 迁移用 `sqlite3.backup()` 快照；k1 仓库副本是历史独立拷贝，改 manifest 要在 k1 本地改。
+- 凭据不入库（OpenBao + ESO）；不可逆动作需授权，授权后直接做。机房拉 GitHub 用 ghfast.top；换版本先逐节点 `crictl pull`。
 
-## 边缘主机级定时任务（全在 node3）
-`apikv-cert-renew.timer`（03:17+45m，`*.apikv.com` 续期，变了才分发，acme.sh 走 DNSPod DNS-01 不依赖 80/443）｜`pangolin-strict-route.timer`（每 60s 对齐 LyraPass API 的 resource 67 隧道端点，必须 `docker exec pangolin`）｜`otelcol`（journald+容器日志→`otlp-dev.apikv.com`，node3 11-03 已装好，不用迁）｜`host-watchdog.timer`（24 容器巡检+ntfy）｜`newt`（站点 15 自环）。
-- 证书链：`/home/acme.sh`+`/var/lib/apikv-cert`+`/etc/apikv-cert`+`/usr/local/sbin/apikv-cert-{renew,distribute}`（node3 版删了 node2 空转、traefik 重启等待 90s、加 deployed-fingerprint 幂等）。`distribute` 会 `docker restart traefik`。
-- ⚠️ `host` 字段陷阱（踩过两次）：`/var/lib/host-watchdog/incidents.json` 与 `/var/lib/apikv-cert/notifications.json` 里的 `"host"` 必须等于 `HOST_LABEL`，否则 `notify.py` 抛 `ValueError`→service `status=2`。迁机时备份后删除重建即可。
-- node1 停用：上述 timer/otelcol 全 stop+disable；仅留 `crowdsec-firewall-bouncer`+`fail2ban`。
+## 判障速查
+- 502/403 先查 `targets.siteId`：target 的 127.0.0.1 是「该 site 的 localhost」；siteId=1 local 不经 newt。`gateway.apikv.com/` 404、`auth.apikv.com` 404、`crowdsec.apikv.com/health` 403 均预期。三域名：config(200)/config-api(healthz 200)/gateway(readyz)。
+- `silo-api.apikv.com` → siteId=11 的 k8s MinIO（10.10.31.240:443→minio-service:9000），**不是 node2**；匿名 AccessDenied 正常。`cat/getcat`=mac、`pdsink`=Windows 离线、`stream`(local 僵尸)、`minio`(node2 403) 均非故障。
+- 容器化 PG 卡 crash recovery + checkpoint `Permission denied`：查 `journalctl -k | grep apparmor.*DENIED`（containerd 默认 profile 拒跨进程 signal；7.0.0-38 上自签发 SIGHUP 也 EPERM）。修：securityContext `appArmorProfile.type: Unconfined` 重建 Pod；放宽 liveness 无效。
+- casdoor 502 + 容器 `restarting`（12-14 挂 4 天 ×4476 次）：`docker logs casdoor` 见 `tls: failed to verify certificate after <date>` → node3 PG `server.crt` 过期（曾游离 node7 acme 链外）。已纳入自动分发：node7 `apikv-cert-distribute` → `apikv-pg-cert-sync` → node3 `apikv-pg-cert-apply`（幂等/备份/重载）。PG 证书与边缘同一张，由 Gatus `public-edge_casdoor` + `casdoor-pg-cert-expiry` 两探针外部监控（12-14 补，见可观测性段）。
+- WAF 从 403 变 200 + detector `T1K invalid tag`：多为长运行连接劣化；先比对插件 37 文件 SHA256/镜像 digest/PoolSize=8 排除迁移差异，再 `docker restart traefik` 恢复。`cscli bouncers delete "name@IP"` 会连带删同名活跃实例；`name@IP` 孪生记录正常别清。`crowdsec.apikv.com` 名单外 9B Forbidden 正常。
+- ⚠️ `host` 字段必须 == HOST_LABEL（incidents.json / notifications.json），否则 notify.py ValueError → service status=2。
+- Mac LaunchAgent `com.fosrl.newt`（siteId 21）：用 `launchctl print gui/501/com.fosrl.newt` 看 state=running；`launchctl unload` 后本会话无法重新注册，别为改 plist 而 unload。Cilium operator 重启后新 HTTPRoute 不编程，重启 operator 恢复。
 
-## 判障速查（避免误报）
-- `gateway.apikv.com/` 404 是预期（Connect RPC 网关，探活用 `/readyz`/`/healthz`）。`auth.apikv.com` 404 因从无 router（A 记录已删，由 `*` 兜底）。`crowdsec.apikv.com/health` 403 是 ipAllowList（见上）。
-- **判断 502/403 先查 `targets.siteId`**：target 的 `127.0.0.1` 是「该 site 的 localhost」非边缘主机；`siteId=1` 的 `type=local` 才不经 newt、由边缘直连。实测：`cat`/`getcat`(6=mac 本机)/`pdapi`/`pdsink`(19=Windows 离线)/`stream`(1 local 僵尸 8889)/`minio`(5=node2 的 Silo 对匿名根 `AccessDenied` 403，非故障)。
-- `silo-api.apikv.com`（Scorpius S3 上传端点）是 resource 69 / target 94 → `siteId=11` 的 k8s MinIO：Cilium Gateway `10.10.31.240:443`（internalPort 62202）→ `minio-s3` HTTPRoute → `minio/minio-service:9000`，**不是 node2 的 MinIO**（同名密钥在 node2 报 InvalidAccessKeyId）。集群内直连网关 ~6.8 MB/s；edge→siteId=11 隧道会间歇降到 ~50 KB/s。minio-go 默认 `ResponseHeaderTimeout=60s` + cosput 5 MiB 分片 → 超时 499 并重试。已兜底：cosput 改 1 MiB 分片 + 5 min 超时，并支持 `S3_DIAL_ADDRESS`；`make comm-push-direct` 经 k1 SSH 转发直连 `minio-service:9000` HTTP 绕开隧道（网关 `10.10.31.240:443` 是 dev.test 自签证书，不能直接校验证书）。匿名 `AccessDenied` XML 是 MinIO 正常响应，不是 WAF。
-- 三域名三服务：`config.apikv.com`(前端 200)/`config-api.apikv.com`(API 根 401/`healthz` 200)/`gateway.apikv.com`(RPC 网关)。
-- Gatus `public-edge/control-tower-gateway-edge` 探 `/readyz`。
-- **容器化 PG `could not signal for checkpoint: Permission denied` 且永久卡 `in crash recovery`**：先查内核 `journalctl -k | grep apparmor.*DENIED`。k1 的 containerd 2.3.4 默认 profile `cri-containerd.apparmor.d` 拒绝容器进程间 signal（`signal=int` 被拒，peer=`cri-containerd.apparmor.d//&unconfined`），PG 的 end-of-recovery checkpoint SIGINT 发不出。判据：`kill -0 <pid>` 成功但 `kill -INT/-TERM` 全 EPERM + CapEff=0。修法：`sts` pod securityContext 加 `appArmorProfile.type: Unconfined`（K8s 1.37 GA，旧注解废弃），重建 Pod；LyraPass `sts/postgres` 已这么修并固化到其仓 base/k8s.yaml。放宽 liveness 无效可排除探针。
+## 可观测性
+- 基线报告 §7 权威。现 17 文件/19 组/119 条（104 alerting+15 recording）；**无 node_exporter / kube-state-metrics**，主机用 OTel `system_*`，K8s 用 `k8s_*`（下划线 label），控制面进程靠 components/control-plane-metrics 抓 127.0.0.1。
+- 2026-12-14 新增 `control-plane-early-warning.yml` 5 条（内存>0.90、kube-system 重启、apiserver 5xx/504、etcd WAL fsync p99>100ms）；用户常给的 `node_memory_MemAvailable_*` / `kube_pod_container_status_restarts_total` 在本集群**不存在**，勿照抄。
+- OTel 改名坑：`dragonfly_uptime_in_seconds`→`_total`；`elasticsearch_cluster_health_status` 按 color label 取 1；ecommerce RPC 指标已改 HTTP 5xx，`unless on ()` 必须包整个 OR 守卫。
+- Gatus（ops/gatus v5.36.0，合成监控）：ConfigMap `gatus-config` 两 key `config.yaml`+`endpoints.yaml`，挂 `/config`；⚠️ 不自动 watch ConfigMap，apply 后须 `rollout restart deploy/gatus`。状态 API `/api/v1/endpoints/statuses`（**不是** `/api/v1/endpoints`，后者 404），key 格式 `group_name` 下划线（如 `public-edge_casdoor`）；distroless 无 sh/tar，kubectl cp/exec 取不了历史库，要从 k1 用 Pod IP:8080 直连查。body 字符串断言 `[BODY].status == ok` 不加引号（官方语法）。12-14 有 `public-edge_casdoor` + `casdoor-pg-cert-expiry` 两探针盯 casdoor 健康与 PG 证书（同一张 *.apikv.com，探域名即探 PG），证书阈值 `>720h` 提前 30 天预警。deploy/gatus 有 `limits.cpu=200m`+`limits.memory=192Mi`+requests cpu25m/mem48Mi（12-14 补的 cpu limit，此前 rollout 报策略告警）。
+- `gatus.apikv.com`（12-14 打通）：Pangolin resourceId=95、sso=true（policy 84，匿名 401 是 SSO 拦、非故障）、`tlsServerName`/`setHostHeader=status.dev.test`（**关键**：集群 HTTPRoute `ops/gatus` hostname 只认 status.dev.test，gatus.apikv.com/gatus.dev.test 打 Gateway 10.10.31.240:443 均 404），target siteId=11→10.10.31.240:443 https。Gatus web 本身无鉴权，公网安全全靠 Pangolin SSO，**勿关 resource 95 的 sso**。Pangolin 管理 API 用法见相邻 docker-deploy 仓 `pangolin/reconcile-k8s-dev-resources.sh`（登录 `POST /api/v1/auth/login` + 固定头 `X-CSRF-Token: x-csrf-protection` + cookie jar；建资源 `PUT /org/main/resource`；配 `POST /resource/$rid`；target `PUT /resource/$rid/target`）。db 备份容器内 `/app/config/db/db.sqlite.bak-before-gatus-20261214`。
+- 门禁：`bash scripts/verify-context.sh` + `bash harness/bin/harness canary`；改门禁先读 implemented/2026-12-08-harness-adaptation.md。macOS bash 3.2 跑不了 `components/*/install.sh`（需≥4.2，本机无 brew bash），按脚本同构路径手工 apply。
 
-## ⚠️ Mac LaunchAgent 坑
-`launchctl unload` 后在 WorkBuddy agent 会话无法重新注册（Bootstrap failed: 5: Input/output error）；别为改 plist 而 unload，改把日志指 `/dev/null` 符号链接，或 GUI 终端 `launchctl load -w`。
+## 任务文档生命周期（强制）
+进度只写 `TODO.md`；`tasks/*.md` 用 `Status:` 头不放复选框。收尾五件事：计划文档勾验收+完成自检带证据 → 关联文档同步 → tasks 索引 → 当日日志 append → 两个门禁退出码 0。
 
-## gorse（11-03 迁集群）
-ArgoCD App + helm 三件套 0.5.11；API gorse-server:8087，Dashboard gorse.apikv.com。cache=Dragonfly db0，data=CNPG pg-main gorse 库。ArgoCD 源 GitLab 镜像 `gitlab.com/sumery/kubernetes`。Cilium gateway 坑：operator 重启后新 HTTPRoute 不编程，重启 operator 恢复。
-
-## 网络与镜像
-机房 k1/k2/k3 拉 GitHub 不通→`ghfast.top` 前缀；containerd 国内镜像站非公开路径 401→换版本前逐节点 `crictl pull` 预拉。
-
-## host-watchdog 清单版本管理
-`components/host-watchdog/`：`hosts/{node1,node2,node3}.env` + `install.sh`(默认 dry-run, CONFIRM=yes 才写, 只覆盖受管行, 不重启) / `verify.sh`(退出码 1=漂移/僵尸) / `retire-check.sh`(清 incidents 旧事件)。受管键含 `PANGOLIN_IGNORE_SITES`（按精确名称忽略站点，siteId 6=mac、19=Windows 为已知离线，已忽略）。⚠️ 退役顺序：改清单→install→retire-check；直接删 WATCH 行不会删旧事件（notify.py「缺席不合成恢复」），会永久滞留。`status=1` 是「发现问题」约定码，看 `Result=success` 即可。
-
-## 可观测性补全（11-25）
-基线报告 `OBSERVABILITY-COVERAGE-BASELINE-2026-11-25.md` §7 是实施状态权威来源。当前 vmalert 16 组/104 条；新增规则文件 `control-plane.yml`（仅 Pod phase/ready，apiserver/etcd 绑 127.0.0.1 未覆盖）、`middleware-{dragonfly,minio,elasticsearch}.yml`。OTel `prometheus/middleware` 抓 Dragonfly TLS :6379、MinIO ClusterIP :9000（需 `MINIO_PROMETHEUS_AUTH_TYPE=public`）、`components/elasticsearch-exporter` :9114。⚠️ OTel 会把 `dragonfly_uptime_in_seconds` 改名 `_total`，值守选用 `dragonfly_connected_clients`；`elasticsearch_cluster_health_status` 按 `color` label 取值 1。ecommerce 10 个 Go 服务经 `OTEL_RESOURCE_ATTRIBUTES=service.namespace=ecommerce` 打标；OTel 升级后 RPC 指标名/错误码 label 已变，`ecommerce-app.yml` 已修且 `unless on ()` 必须包住整个 OR 守卫。ecommerce pre-push 的 verify-quick 会被宿主 safe-delete 拦截前端 dist 清理，先把 `apps/*/dist` 和 `consumer-next/.next` 移到 /tmp 再跑；改 helm 模板要同步 10 份裸 deployment + prod overlay 的 JSON6902 下标。
+## 待决策
+- `context/decisions/proposed/2026-12-14-control-plane-ha-deferred.md`：P2 先做 API 层冗余，完整 stacked-etcd 三节点择窗口；`2026-12-12-etcd-dedicated-disk-deferred.md`：etcd SSD 搁置。
 
 ## 文档索引
-`APPARMOR-SIGNAL-RUNBOOK.md`（容器信号拦截通用排障手册：判据/诊断/修复/陷阱/速查，后续同类问题先看这篇）｜`EDGE-MIGRATION-2026-11-12.md`（node1→node3 全记录，当前依据）｜`OBSERVABILITY-COVERAGE-BASELINE-2026-11-25.md`（可观测性基线+实施状态）｜`OBSERVABILITY-INTEGRATION.md`（三信号链路）｜`UPGRADE-RECORD-2026-11-10.md`｜`PANGOLIN-EDGE-RETROSPECTIVE-2026-11-10.md`｜`components/host-watchdog/README.md`｜`components/newt/README.md`+`WINDOWS-CLIENT-RUNBOOK.md`。
+APPARMOR-SIGNAL-RUNBOOK.md｜EDGE-MIGRATION-2026-11-12.md｜IO-STORM-BASELINE-2026-12-12.md｜NODE7-SECURITY-HARDENING-RUNBOOK.md｜OBSERVABILITY-COVERAGE-BASELINE-2026-11-25.md｜OBSERVABILITY-INTEGRATION.md｜UPGRADE-RECORD-2026-11-10.md｜PANGOLIN-EDGE-RETROSPECTIVE-2026-11-10.md｜components/host-watchdog/README.md｜components/newt/README.md + WINDOWS-CLIENT-RUNBOOK.md

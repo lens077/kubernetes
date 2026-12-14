@@ -1,0 +1,76 @@
+# 控制面早期预警（2026-12-14 新增）
+#
+# 目标：在「内存耗尽 → 分配失败 → leader lease 丢失 → 控制面 CrashLoop」链条形成之前先报警。
+# 触发它的现场：2026-12-12 k1 IO 风暴期间公网 API 完全不可连；kube-controller-manager /
+# kube-scheduler 静态 Pod 在 41h 内各重启 100+ 次，而原有规则只看 phase/ready（事后态）。
+#
+# ⚠️ 指标名翻译（写规则前已在 VM 实测，2026-12-14 11:0x）：
+#    node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes  —— 本集群不存在，无 node_exporter；
+#      改用 OTel hostmetrics 的 system_memory_utilization_ratio{state="used"}，
+#      经 host-recording.yml 统一为 host:memory_used_ratio。该口径≈1-available/total，
+#      不精确等于 MemAvailable（OTel 不暴露 available 状态），0.90 是偏保守的等价阈值。
+#    kube_pod_container_status_restarts_total —— 本集群未装 kube-state-metrics，不存在；
+#      改用 otel k8s_cluster receiver 的 k8s_container_restarts（下划线 label：
+#      k8s_namespace_name / k8s_pod_name / k8s_node_name）。它是单调增长的 gauge，
+#      increase() 在 VM 上按计数器处理，ecommerce-k8s.yml 已用同口径。
+#    apiserver_request_total / etcd_disk_wal_fsync_duration_seconds_bucket —— 由
+#      components/control-plane-metrics 的 hostNetwork collector 抓 127.0.0.1 原样写入，
+#      label component="apiserver" / "etcd"，见 rules/control-plane-process.yml。
+#
+# 采集断流的兜底已存在：ControlPlaneProcessMetricsMissing（apiserver）、
+# ControlPlaneComponentDown（四个 job 的 up==0）、KubeControlPlaneMetricsMissing（Pod phase）、
+# host:signal_present（主机四信号），本文件不重复造兜底规则。
+# ⚠️ 每条规则都必须有 for:（团队规矩，Watchdog 除外）。
+groups:
+  - name: control-plane-early-warning
+    interval: 30s
+    rules:
+      - alert: ControlPlaneNodeMemoryLow
+        # 现场基线 2026-12-14：k1 0.76 / k2 0.51 / k3 0.61。0.90 约等于可用内存 <10%。
+        # 用统一口径而非裸 system_memory_*，云主机与 k8s 节点阈值保持一致。
+        expr: 'host:memory_used_ratio{host_kind="kubernetes",host=~"k1|k2|k3"} > 0.90'
+        for: 5m
+        labels: { severity: warning, category: kubernetes, notification_class: ticket }
+        annotations:
+          summary: '节点可用内存偏低 {{ $labels.host }}（已用比例 {{ $value | printf "%.2f" }}）'
+          description: '控制面节点内存已用比例连续 5 分钟超过 0.90（正常约 0.5-0.76）。此时离 kubelet 驱逐阈值与 OOM killer 只差一步，etcd/apiserver 被驱逐会先表现为租约丢失、再变 CrashLoop。先按内存占用排序业务与采集器进程，查是否有异常 LIST 或缓存重建；不要在未确认前批量重启 Pod——重启会放大磁盘 IO（见 IO-STORM-BASELINE-2026-12-12.md）。'
+
+      - alert: KubeSystemContainerRestartGrowth
+        # 15m 窗口内只要 kube-system 容器重启过就计时；3m for 过滤单次采集抖动。
+        # 与 ecommerce-k8s.yml 的 K8sPodRestartStorm 不同：那条要求「重启 >2 且当前未就绪」，
+        # 属于事后态；本条只要开始重启就报，用于抢在 CrashLoop 之前。
+        expr: 'sum by (k8s_namespace_name, k8s_node_name, k8s_pod_name) (increase(k8s_container_restarts{k8s_namespace_name="kube-system"}[15m])) > 0'
+        for: 3m
+        labels: { severity: warning, category: kubernetes, notification_class: ticket }
+        annotations:
+          summary: 'kube-system 容器 15 分钟内重启 {{ $value | printf "%.0f" }} 次 {{ $labels.k8s_node_name }}/{{ $labels.k8s_pod_name }}'
+          description: 'kube-system 容器出现重启增长，通常是节点内存/IO 压力或依赖组件失联的领先信号。先看 kubectl -n kube-system logs --previous 与 describe 的退出码/OOM 标记；同一节点多个 kube-system 容器同时重启优先查节点（配合 ControlPlaneNodeMemoryLow、EtcdWalFsyncSlow），不要逐个组件处理。单控制面集群里 scheduler/controller-manager 重启期间没有备用实例接管。'
+
+      - alert: ApiserverServerErrorRateHigh
+        # 排除 WATCH/CONNECT：长连接 code=0，混进分母会把错误率稀释掉。
+        # 右侧 traffic guard 防止低流量时除零产生 +Inf 假报；现场非 WATCH 约 28 req/s。
+        expr: '(sum(rate(apiserver_request_total{component="apiserver",verb!~"WATCH|CONNECT",code=~"5.."}[5m])) / sum(rate(apiserver_request_total{component="apiserver",verb!~"WATCH|CONNECT"}[5m]))) > 0.02 and on() (sum(rate(apiserver_request_total{component="apiserver",verb!~"WATCH|CONNECT"}[5m])) > 0.1)'
+        for: 5m
+        labels: { severity: warning, category: kubernetes, notification_class: ticket }
+        annotations:
+          summary: 'apiserver 5xx 比例偏高 {{ $value | humanizePercentage }}'
+          description: 'apiserver 非流式请求 5xx 比例连续 5 分钟超过 2%（正常为 0）。先按 code/resource/verb 下钻定位是哪类请求失败，再看 apiserver 日志与 etcd 延迟（EtcdWalFsyncSlow / EtcdSlowCommit）；5xx 持续会让 controller 与 kubelet 反复重试，进一步推高 API 与 etcd 负载。'
+
+      - alert: ApiserverTimeoutRateHigh
+        # 504 单独成条：它是 apiserver 请求超时（timeout），与 5xx 总量相比更能指示队列/etcd 阻塞。
+        expr: '(sum(rate(apiserver_request_total{component="apiserver",verb!~"WATCH|CONNECT",code="504"}[5m])) / sum(rate(apiserver_request_total{component="apiserver",verb!~"WATCH|CONNECT"}[5m]))) > 0.01 and on() (sum(rate(apiserver_request_total{component="apiserver",verb!~"WATCH|CONNECT"}[5m])) > 0.1)'
+        for: 5m
+        labels: { severity: warning, category: kubernetes, notification_class: ticket }
+        annotations:
+          summary: 'apiserver 请求超时（504）比例偏高 {{ $value | humanizePercentage }}'
+          description: 'apiserver 非流式请求 504 比例连续 5 分钟超过 1%（正常为 0）。这通常是请求在最慢查询阶段等待 etcd 或 apiserver 队列排空失败；配合 ApiserverHighLatency 与 etcd 两条规则判断是 API 自身饱和还是存储层变慢。'
+
+      - alert: EtcdWalFsyncSlow
+        # WAL fsync 在 commit 之前，先于 EtcdSlowCommit 变化，是最早的一层磁盘信号。
+        # 现场基线 2026-12-14：p99≈0.006s；100ms 约 16 倍。IO 风暴峰值曾观测 commit 1.3s。
+        expr: 'histogram_quantile(0.99, sum by (le) (rate(etcd_disk_wal_fsync_duration_seconds_bucket{component="etcd"}[5m]))) > 0.1'
+        for: 5m
+        labels: { severity: warning, category: kubernetes, notification_class: ticket }
+        annotations:
+          summary: 'etcd WAL fsync 延迟偏高 p99={{ $value | printf "%.3f" }}s'
+          description: 'etcd WAL fsync p99 连续 5 分钟超过 100ms（本集群正常约 6ms）。磁盘写变慢会先拖慢 leader 的日志落盘，接着触发 backend commit 变慢、lease 续约失败、leader 漂移。按 IO-STORM-BASELINE-2026-12-12.md 的口径采 load/dm-0 %util/top readers 定位读压来源；根治需要 etcd 独立 SSD（硬件决策未定），不要靠重启 etcd 掩盖。'

@@ -180,13 +180,13 @@
 | P0-4 host-watchdog 清单 | ✅ 已完成 | node1 清单清空并清理 14 条僵尸事件；node3 移除 `mcm-site` 漂移；node4/5/6 由 `cloud-hosts.yml` 覆盖，不部署 watchdog |
 | P1-5 Go runtime / namespace | ◐ 部分完成 | 已验证 `go_goroutine_count` 等 series；10 个 Go 服务经 `OTEL_RESOURCE_ATTRIBUTES` 统一下发 `service.namespace=ecommerce` 并已进入 VM；RPC 指标名/错误码 label 漂移已修；GC pause 自定义采集未做 |
 | P1-6 持续剖析 | ❌ 未开始 | pprof / Pyroscope / Parca 均未接入，函数级 `runtime.copystack` 仍不可见 |
-| P1-7 控制面 | ◐ 部分完成 | `control-plane.yml` 3 条规则已上线，基于 `k8s_pod_phase` / `k8s_container_ready`；apiserver 延迟、etcd leader/raft、scheduler/CM leader lease 因端点只监听 127.0.0.1 尚未覆盖；无 Grafana 面板 |
+| P1-7 控制面 | ◐ 部分完成（2026-12-14 补早期预警） | `control-plane.yml` 3 条（Pod phase/ready）+ `control-plane-process.yml` 6 条（hostNetwork collector 抓 127.0.0.1：etcd leader/commit、apiserver 延迟、leader lease）+ `control-plane-early-warning.yml` 5 条（内存、kube-system 重启、apiserver 5xx/504、etcd WAL fsync）；仍无 Grafana 面板，三节点 HA 后 leader election 语义需改写 |
 | P1-8 中间件 | ✅ 抓取与规则完成，面板未做 | Dragonfly（TLS :6379/metrics）、MinIO（`MINIO_PROMETHEUS_AUTH_TYPE=public`）、ES（`elasticsearch-exporter` v1.7.0）均已进 VM；规则组 3+5+4 条全 `ok/inactive`；无专门面板 |
 | P2-9 Rust OTel | ❌ 未开始 | `ToDo/sync-server`、`LyraPass/lyrapass-cloud-server`、`selfhost` 未接入 tracing/OTLP |
 | P2-10 APM 面板 / trace→log | ❌ 未开始 | 面板重建与前后端 perf/Bugsink SDK 未做 |
 | P2-11 日志脱敏/限流、明文 token | ◐ 部分完成 | 10 份 gitignored `dev.yml` 中的明文 ntfy token 已清空；go-connect-kit 统一脱敏/限流未做 |
-| P2-12 文档漂移 | ◐ 部分完成 | `OBSERVABILITY-INTEGRATION.md` 中 Gatus 查 VL 的过期描述、node1-public 历史组名已修；规则数现为 17 文件 / 18 组 / 109 条（95 alerting + 14 recording；基线时为 9 组 / 65 条） |
+| P2-12 文档漂移 | ◐ 部分完成 | `OBSERVABILITY-INTEGRATION.md` 中 Gatus 查 VL 的过期描述、node1-public 历史组名已修；规则数现为 17 文件 / 19 组 / 119 条（104 alerting + 15 recording；基线时为 9 组 / 65 条） |
 
-当前 vmalert 规则文件 17 个、18 组、109 条（95 alerting + 14 recording）：`control-plane`、`control-plane-process`、`control-tower-app`、`ecommerce-app`、`middleware-{dragonfly,minio,elasticsearch}` 等；实测全部组 health=`ok`、无误报 firing（2026-11-25 `/api/v1/rules`）。
+当前 vmalert 规则文件 17 个、19 组、119 条（104 alerting + 15 recording）：`control-plane`、`control-plane-process`、`control-plane-early-warning`、`control-tower-app`、`ecommerce-app`、`middleware-{dragonfly,minio,elasticsearch}` 等；实测 5 条新增规则全 inactive、全局仅 Watchdog firing（2026-12-14 `/api/v1/rules`）。
 
 **2026-11-25 config-service 告警拆分**：`ecommerce-app.yml` 原有两条基于 `rpc_server_*` 的错误率/unknown 规则对 10 个 ecommerce 服务是死规则（实测这些服务只有 `http_server_*`，无 RPC 序列；RPC 序列只在 config-service 上）。本次把错误率改为 HTTP 5xx 口径（`EcommerceHTTPErrorRateHigh`），删除 RPC 特有的 unknown 占比规则，`EcommerceRPCMetricsMissing` 去掉死 RPC 分支并改名 `EcommerceAppMetricsMissing`；config-service 的 RPC 告警移到新组 `control-tower-app`（`ConfigServiceErrorRateHigh` + `ConfigServiceRPCMetricsMissing`），真相源在 control-tower 仓 `docs/operations/alerts/control-tower-app.yml`，本仓 `rules/control-tower-app.yml` 为同内容副本，改一边必须改另一边。6 条规则实测 `health=ok/inactive`。

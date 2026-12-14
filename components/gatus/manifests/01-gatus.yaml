@@ -89,7 +89,10 @@ spec:
             - { name: tmp, mountPath: /tmp }
           resources:
             requests: { cpu: 25m, memory: 48Mi }
-            limits: { cpu: 100m, memory: 192Mi }
+            # 2026-12-14: cpu limit 100m→200m(8x request)。原 100m 触发策略告警
+            # `Policy require-requests-limits failed`，且与 192Mi memory limit 不成比例，
+            # Go GC/启动尖峰易被 throttle；集群 deploy 已 patch 为 200m，此处同步真相源。
+            limits: { cpu: 200m, memory: 192Mi }
       volumes:
         - name: config
           configMap:

@@ -6,7 +6,6 @@
 #   public-edge             经 Pangolin/newt 暴露的公网入口(与 node3 时代同一批域名)
 #   node1-public            历史组名；node1 已退役，这组域名现由 node3 边缘承载
 #   product-sites           对外产品站与博客（带告警，挂了影响访客）
-#   console-edge            d.apikv.com 总控制台卡片的入口状态（不带告警，只供控制台显示，见该组说明）
 # 端点里的 `alerts: [{type: custom, failure-threshold: 11, success-threshold: 6}]` 行在未配置 ntfy 时会被 install.sh 删掉。
 endpoints:
   # ---------- cluster-origin ----------
@@ -146,22 +145,10 @@ endpoints:
   # ⚠️ 只放**匿名可达**的入口。traces / vmalert / alerts / hc 这四个资源在 Pangolin 侧
   # 开了 SSO(policy sso=1), 匿名请求恒为 401 —— 拿 401 当"活着"只能证明 Pangolin 边缘在,
   # 证明不了集群后端, 反而会掩盖后端故障, 所以不放进来; 它们的后端由 cluster-origin 覆盖。
-  - name: d-console-edge
-    group: public-edge
-    # 2026-11-07 新增: d.apikv.com 总控制台(Pangolin → newt → Cilium Gateway → sites/homepage)。
-    # 匿名请求恒 302 到 SSO 登录页, 只证明「公网入口 + Pangolin + SSO 门户」整条边活着,
-    # 不证明后端业务(与 console-edge 组说明一致); 后端由 k8s 侧就绪探针覆盖。
-    # 2026-11-06 该入口整链超时而 console-edge 组无告警, 属覆盖盲区, 故提升为带告警探针。
-    url: https://d.apikv.com/
-    interval: 2m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-    alerts: [{type: custom, failure-threshold: 6, success-threshold: 4}]
   - name: gorse-edge-alert
     group: public-edge
-    # 2026-11-07 新增: gorse 迁回集群后从 console-edge(仅状态卡)提升为带告警探针。
-    # 未登录匿名 302 到 /login, 与 console-edge/gorse-edge 同一判据; gorse 自带登录,
-    # 302 能代表应用本体(console-edge 组头注口径)。
+    # 2026-11-07 新增: gorse 迁回集群后提升为带告警探针。
+    # 未登录匿名 302 到 /login; gorse 自带登录, 302 能代表应用本体。
     url: https://gorse.apikv.com/
     interval: 2m
     client: {timeout: 10s, ignore-redirect: true}
@@ -169,12 +156,24 @@ endpoints:
     alerts: [{type: custom, failure-threshold: 6, success-threshold: 4}]
   - name: casdoor
     group: public-edge
-    # node1 本地站点(node1-local), 与集群无关, 重建期间一直正常
+    # 2026-12-14 修正: casdoor 是 node3 上的 SSO IdP(经 newt site15 -> node7 隧道暴露), 不是 node1 本地站点。
+    # 2026-11-25~12-14 曾因 node3 PG 证书过期(verify-full)崩溃重启 4476 次、入口 502 达 4 天无人发现。
+    # [BODY].status==ok 防止反代 200 假活; 证书断言探的是 *.apikv.com(与 node3 PG server.crt 同一张, 指纹 B6FC...FDA6)。
     url: https://casdoor.apikv.com/api/health
     interval: 1m
     client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 720h", "[RESPONSE_TIME] < 5000"]
+    conditions: ["[STATUS] == 200", "[BODY].status == ok", "[CERTIFICATE_EXPIRATION] > 720h", "[RESPONSE_TIME] < 5000"]
     alerts: [{type: custom, failure-threshold: 11, success-threshold: 6}]
+  - name: casdoor-pg-cert-expiry
+    group: public-edge
+    # 2026-12-14 新增(独立证书有效期预警): 专盯 casdoor/PG 共用的 *.apikv.com 证书剩余有效期。
+    # 与 casdoor 健康探针分开——证书临期(如到期前 30 天)时应用仍健康, 单独提前告警, 避免重演
+    # 「证书静默过期 -> 某天 casdoor 突然 502」无预警的老问题。阈值 720h(30d)触发 custom 告警。
+    url: https://casdoor.apikv.com/api/health
+    interval: 6h
+    client: {timeout: 10s, ignore-redirect: true}
+    conditions: ["[CERTIFICATE_EXPIRATION] > 720h"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
   - name: shop-edge
     group: public-edge
     # 商城首页(consumer-next SSR)。2026-09-29 发现 Pangolin 里已没有 shop 资源、公网 404 而无任何告警,
@@ -288,7 +287,7 @@ endpoints:
     alerts: [{type: custom, failure-threshold: 3, success-threshold: 2}]
 
   # ---------- product-sites ----------
-  # 2026-09-29 补：d.apikv.com 总控制台上的对外产品站。之前没有任何探针，挂了只能靠访客反馈。
+  # 对外产品站。之前没有任何探针，挂了只能靠访客反馈。
   # 与 homepage 同口径：匿名 200 + 证书。blog 前面是 EdgeOne，探到的是 CDN 回源后的结果。
   - name: scorpius-site
     group: product-sites
@@ -321,77 +320,3 @@ endpoints:
     client: {timeout: 10s, ignore-redirect: true}
     conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 720h"]
     alerts: [{type: custom, failure-threshold: 3, success-threshold: 2}]
-
-  # ---------- console-edge ----------
-  # 2026-09-29 新增，只给 d.apikv.com 总控制台的卡片显示「入口在线 / 异常」，**全部不带告警**。
-  # ⚠️ 与 public-edge 头部那条规矩不冲突：SSO 资源匿名只能拿到 302（Gatus UA）→ 只证明 Pangolin 边缘在，
-  # 证明不了后端，所以不能拿它告警；后端是否正常仍由 cluster-origin 负责。控制台上 SSO 卡片也写的是「入口」。
-  # 自带登录的应用（argocd、silo、umami、gorse）探的是匿名可达的页面或健康接口，结果能代表应用本身。
-  - name: d-console
-    group: console-edge
-    url: https://d.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: argocd-edge
-    group: console-edge
-    url: https://argocd.apikv.com/healthz
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: silo-edge
-    group: console-edge
-    url: https://silo.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: umami-edge
-    group: console-edge
-    url: https://umami.apikv.com/api/heartbeat
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: gorse-edge
-    group: console-edge
-    # 2026-11-04 已从 node2 docker 迁回集群内 K8s(gorse 命名空间, 经 Cilium Gateway 暴露),
-    # 探针 URL 与判据不变; 未登录 302 到 /login
-    url: https://gorse.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: dsh-edge
-    group: console-edge
-    url: https://dsh.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: ps-edge
-    group: console-edge
-    url: https://ps.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: traces-edge
-    group: console-edge
-    url: https://traces.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: vmalert-edge
-    group: console-edge
-    url: https://vmalert.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: alerts-edge
-    group: console-edge
-    url: https://alerts.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
-  - name: hc-edge
-    group: console-edge
-    url: https://hc.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 302", "[CERTIFICATE_EXPIRATION] > 720h"]
