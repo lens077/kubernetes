@@ -1,0 +1,43 @@
+# 期二：探针之后 10 分钟执行；四道闸门全过才写，否则推 skip/gate-blocked 指标
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-ca-autosync
+  namespace: postgresql
+spec:
+  schedule: "10 */23 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: pg-ca-watch
+          restartPolicy: OnFailure
+          containers:
+            - name: autosync
+              image: python:3.13-alpine
+              command: ["python3", "-u", "/watch/autosync.py"]
+              env:
+                - name: VM_URL
+                  value: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428"
+                - name: CC_URL
+                  value: "http://config-center.config-center.svc.cluster.local:30010"
+                - name: AUTOSYNC_MIN_REMAINING_DAYS
+                  value: "20"
+                - name: ROLLOUT_TIMEOUT_SECONDS
+                  value: "600"
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { cpu: 300m, memory: 192Mi }
+              volumeMounts:
+                - name: scripts
+                  mountPath: /watch
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: pg-ca-watch-scripts
+                defaultMode: 420

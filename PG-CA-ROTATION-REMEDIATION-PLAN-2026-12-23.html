@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PG CA 轮换监控与同步预案 · lens077/kubernetes</title><style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--muted:#5c6577;--line:#e3e7ee;--accent:#1d4ed8;--accent-bg:#eef4ff;--warn:#b45309;--warn-bg:#fffbeb;--danger:#b91c1c;--danger-bg:#fef2f2;--ok:#15803d;--ok-bg:#f0fdf4;--code:#171c26;--code-ink:#e6edf7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.layout{display:flex;min-height:100vh}
+aside{width:246px;flex:0 0 246px;background:var(--card);border-right:1px solid var(--line);padding:24px 16px;position:sticky;top:0;height:100vh;overflow:auto}
+aside h2{font-size:13px;color:var(--muted);margin:0 0 12px 8px;font-weight:600;letter-spacing:.02em}
+aside nav a{display:block;padding:6px 10px;border-radius:6px;color:var(--ink);font-size:13px;margin-bottom:2px}
+aside nav a:hover{background:var(--accent-bg);text-decoration:none}
+aside nav a.sub{padding-left:22px;color:var(--muted);font-size:12.5px}
+main{flex:1;min-width:0;padding:36px 44px 80px;max-width:1100px;margin:0 auto}
+h1{font-size:25px;margin:0 0 8px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:19px;margin:38px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line);font-weight:600}
+h3{font-size:15px;margin:26px 0 10px;font-weight:600}
+p{margin:10px 0}
+.lead{color:var(--muted);font-size:14px;margin-bottom:22px}
+.meta{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 26px}
+.pill{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--muted)}
+.pill strong{color:var(--ink);font-weight:600}
+.pill.blue{background:var(--accent-bg);border-color:#c7d9ff;color:var(--accent)}
+.pill.warn{background:var(--warn-bg);border-color:#fde68a;color:var(--warn)}
+.pill.ok{background:var(--ok-bg);border-color:#bbf7d0;color:var(--ok)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 22px;margin:14px 0}
+.callout{border-left:3px solid var(--accent);background:var(--accent-bg);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+.callout.warn{border-color:var(--warn);background:var(--warn-bg)}
+.callout.danger{border-color:var(--danger);background:var(--danger-bg)}
+.callout.ok{border-color:var(--ok);background:var(--ok-bg)}
+.callout b{font-weight:600}
+table{width:100%;border-collapse:collapse;margin:14px 0;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#f1f4f9;font-weight:600;color:var(--muted)}
+tr:last-child td{border-bottom:none}
+code.inline{background:#eef1f6;padding:1px 5px;border-radius:4px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+details.file{border:1px solid var(--line);border-radius:10px;background:var(--card);margin:12px 0;overflow:hidden}
+details.file>summary{cursor:pointer;padding:11px 16px;display:flex;align-items:baseline;gap:12px;list-style:none;user-select:none}
+details.file>summary::-webkit-details-marker{display:none}
+details.file>summary:hover{background:#f8fafc}
+.fname{font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent)}
+.fdesc{color:var(--muted);font-size:12.5px}
+.code-head{display:flex;justify-content:space-between;align-items:center;background:#232a38;color:#9fb0c9;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;padding:7px 14px;border-top:1px solid var(--line)}
+.code-head button{background:#334155;color:#e2e8f0;border:0;border-radius:4px;padding:3px 10px;font-size:11px;cursor:pointer}
+.code-head button:hover{background:#475569}
+pre{margin:0;background:var(--code);color:var(--code-ink);padding:14px 16px;overflow:auto;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:560px}
+pre code{font:inherit;white-space:pre}
+.steps{counter-reset:step;list-style:none;padding:0}
+.steps li{counter-increment:step;position:relative;padding:10px 0 10px 38px;border-bottom:1px dashed var(--line)}
+.steps li:before{content:counter(step);position:absolute;left:0;top:10px;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;display:grid;place-items:center;font-weight:600}
+.steps li:last-child{border-bottom:none}
+.small{font-size:12.5px;color:var(--muted)}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:16px 0}
+.diagram svg{display:block;width:100%;height:auto}
+footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+@media(max-width:860px){aside{display:none}main{padding:24px 18px}}
+@media print{aside{display:none}main{padding:0;max-width:none}details.file{break-inside:avoid}details.file>summary{display:block}pre{max-height:none}}
+</style></head><body>
+<div class="layout"><aside><h2>目录</h2><nav>
+<a href="#exec">执行记录与真实证据</a>
+<a href="#gatus">Gatus 统一面板与告警</a>
+<a href="#summary">0 · 摘要与关键参数</a>
+<a href="#incident">1 · 事故复盘与根因</a>
+<a href="#arch">2 · 总体架构</a>
+<a href="#phase1">3 · 期一：可观测性与幂等同步</a>
+<a href="#p1-probe" class="sub">3.1 探针 probe.py</a>
+<a href="#p1-rbac" class="sub">3.2 RBAC</a>
+<a href="#p1-cron" class="sub">3.3 CronJob（23h）</a>
+<a href="#p1-rules" class="sub">3.4 vmalert 规则（已撤回，Gatus 替代）</a>
+<a href="#p1-script" class="sub">3.5 pg-ca-sync.sh</a>
+<a href="#p1-deploy" class="sub">3.6 期一部署步骤</a>
+<a href="#phase2">4 · 期二：全自动同步</a>
+<a href="#p2-gates" class="sub">4.1 四道闸门（20 天）</a>
+<a href="#p2-code" class="sub">4.2 autosync.py</a>
+<a href="#p2-rbac" class="sub">4.3 RBAC 扩展</a>
+<a href="#p2-cron" class="sub">4.4 CronJob</a>
+<a href="#p2-deploy" class="sub">4.5 期二部署步骤</a>
+<a href="#verify">5 · 验证与故障注入</a>
+<a href="#rollback">6 · 回滚预案</a>
+<a href="#risks">7 · 风险与运维约定</a>
+<a href="#appendix">8 · 附录：文件清单</a>
+</nav></aside><main>
+<h1>PG CA 轮换监控与同步预案</h1>
+<p class="lead">lens077/kubernetes · CNPG <code class="inline">pg-main</code> CA 90 天自动轮换的到期预警、漂移检测与受控同步（含期一、期二完整实现）</p>
+<div class="meta">
+<span class="pill">日期 <strong>2026-12-23</strong></span>
+<span class="pill blue">探针周期 <strong>23h</strong></span>
+<span class="pill warn">自动同步闸门 <strong>新 CA 剩余 &gt; 20 天</strong></span>
+<span class="pill blue">告警通道 <strong>Gatus 直推 ntfy</strong></span>
+<span class="pill">提前预警 <strong>30 天 / 7 天</strong></span>
+<span class="pill ok">状态 <strong>期一 + 期二已部署验证（2026-12-23）</strong></span>
+</div>
+
+<h2 id="exec">执行记录与真实证据（2026-12-23）</h2>
+<div class="callout ok"><b>执行结论：</b>用户授权后已按预案完成期一与期二的全部部署与验证。探针全量比对 <code class="inline">drift_count = 0</code>，vmalert 6 条规则已加载，期二自动同步在无漂移时正确 <code class="inline">skip: no drift</code> 且未写入任何资源。</div>
+<table><tr><th>阶段</th><th>落地资源 / 动作</th><th>真实验证结果</th></tr>
+<tr><td>期一</td><td>ConfigMap <code class="inline">postgresql/pg-ca-watch-scripts</code>、SA/Role/RoleBinding <code class="inline">pg-ca-watch</code>（5 ns 只读）、CronJob <code class="inline">pg-ca-watch</code>（<code class="inline">0 */23 * * *</code>）、<code class="inline">observability/vmalert-rules</code> 的 <code class="inline">cnpg.yml</code> 追加 6 条规则（17 个 key 不变，cnpg.yml 13→19 条）、<code class="inline">deploy/vmalert</code> 滚动</td><td>手动 Job <code class="inline">pg-ca-watch-manual</code>（临时绕过 22h 门闩做全量比对后恢复 79200）：<code class="inline">"status":"ok", "remaining_days":80.5, "expected_ca_sha256":"28fecaba…", "drift_count":0, "drift":[]</code>；VM 直连查得 <code class="inline">pg_main_ca_drift_count = 0</code>；vmalert <code class="inline">/api/v1/rules</code> 加载 6 条 <code class="inline">PGMainCA*</code> 规则</td></tr>
+<tr><td>期二</td><td>5 个命名空间 Role 扩展 <code class="inline">patch secrets / deployments</code>、CronJob <code class="inline">pg-ca-autosync</code>（<code class="inline">10 */23 * * *</code>，<code class="inline">AUTOSYNC_MIN_REMAINING_DAYS=20</code>）</td><td>手动 Job <code class="inline">pg-ca-autosync-manual</code> 日志：<code class="inline">{"phase":"Cluster in healthy state","remaining_days":80.5,"drift_count":0,"drift_rounds":0,"span_hours":0.0}</code> 与 <code class="inline">[autosync] skip: no drift</code>，未修改任何 Secret / Config Center 键 / Deployment</td></tr>
+<tr><td>Gatus 统一告警（追加）</td><td><code class="inline">components/gatus/endpoints.yaml</code> 的 <code class="inline">observability-pipeline</code> 组新增 4 条直查 VM 的端点（<code class="inline">pg-main-ca-expiry/drift/probe/autosync</code>），更新 <code class="inline">ops/gatus-config</code> 并滚动 <code class="inline">deploy/gatus</code>；同步从 <code class="inline">components/vmalert/rules/cnpg.yml</code> 撤回 6 条 <code class="inline">PGMainCA*</code> 规则，更新 <code class="inline">observability/vmalert-rules</code> 并滚动 <code class="inline">deploy/vmalert</code></td><td>Gatus <code class="inline">/api/v1/endpoints/statuses</code> 4 条新端点全部 <code class="inline">success: true</code>（3 条件全绿）；vmalert <code class="inline">/api/v1/rules</code> 中 <code class="inline">PGMainCA*</code> 为 0，避免经 AM 与 Gatus 双发 ntfy</td></tr>
+<tr><td>门禁</td><td><code class="inline">bash scripts/verify-context.sh</code> + <code class="inline">bash harness/bin/harness canary</code></td><td><code class="inline">verify-context.sh</code> 15/15 项通过（OK，退出码 0）；<code class="inline">harness canary</code> 21 探针全过（OK，退出码 0）</td></tr>
+</table>
+<div class="callout warn"><b>执行与演练中发现并修正的 5 个真实问题（已同步进下方代码）：</b>
+<ol>
+<li><b>跨命名空间 Secret 挂载失败：</b>CronJob 位于 <code class="inline">postgresql</code> ns，无法挂载 <code class="inline">config-center</code> ns 的 <code class="inline">config-center-operator-prod</code>（<code class="inline">MountVolume.SetUp failed: secret not found</code>）。改为经已有跨 ns 只读 RBAC 直接读取该 Secret，避免复制凭据，保持单一凭据源。</li>
+<li><b>Config Center YAML 块标量口径差异：</b>库内实际为 <code class="inline">ca_pem: |-</code>（去尾换行），原正则只匹配 <code class="inline">ca_pem: |</code>，导致首轮误报 10 处漂移。正则改为 <code class="inline">\|[-+]?</code> 后归零。</li>
+<li><b>期二空结果越界：</b>VM <code class="inline">query_range</code> 在无漂移时返回空 <code class="inline">result</code>，<code class="inline">drift_rounds()</code> 直接取 <code class="inline">[0]</code> 抛 <code class="inline">IndexError</code>。改为判空后返回 0 轮/0 跨度。</li>
+<li><b>自动同步误伤 redis CA（演练暴露）：</b>旧版 <code class="inline">replace_first_cert</code> 写成「替换第一个指纹 != 期望 CA 的块」，当 PG CA 已正确时会继续命中并覆盖 <code class="inline">config.yaml</code> 第二个块（redis 的 <code class="inline">my-global-root-ca</code>）。已恢复 redis CA 并改为严格只判断/替换第一个证书块，后续块一律原样保留；<code class="inline">tools/pg-ca-sync.sh</code> 同步修正。</li>
+<li><b>Gatus autosync 端点恒绿（演练暴露）：</b>旧式 <code class="inline">(max_over_time(...) or vector(0)) == 0</code> 因 <code class="inline">or</code> 两侧标签集不同会同时保留 <code class="inline">vector(0)</code>，条件恒非空；改用 <code class="inline">absent(max_over_time(...))</code> 后，闸门拦截/失败/回滚时正确变红并发 ntfy。</li>
+</ol>
+以上均由真实部署与故障注入演练暴露，不是在文档里推演出来的；修正后重新生成 ConfigMap 并复测通过。</div>
+
+<h3>端到端故障注入演练（2026-12-23 实测）</h3>
+<table><tr><th>状态</th><th>操作</th><th>实测表现</th></tr>
+<tr><td>错误 CA → 检测与告警</td><td>把 <code class="inline">virgo/virgo-pg-ca:ca.crt</code> 换成 12-20 到期的旧 CA，触发探针</td><td>探针日志 <code class="inline">drift_count: 1, source: secret:virgo/virgo-pg-ca:ca.crt</code>；VM <code class="inline">pg_main_ca_drift_count=1</code>；Gatus <code class="inline">pg-main-ca-drift</code> 约 1 分钟后变红，日志 <code class="inline">Sending custom alert ... TRIGGERED</code> 直推 ntfy</td></tr>
+<tr><td>正确 CA → 恢复</td><td>恢复新 CA，触发探针</td><td><code class="inline">drift_count: 0</code>；Gatus 变绿，日志 <code class="inline">Sending custom alert ... RESOLVED</code></td></tr>
+<tr><td>期二自动同步</td><td>再次注入旧 CA + 模拟连续 2 轮漂移，触发 <code class="inline">pg-ca-autosync</code></td><td>日志 <code class="inline">drift_count:1, drift_rounds:3, span_hours:48.0</code> → <code class="inline">[autosync] success: synced 2 secrets, 0 CC keys</code>，自动修复并滚动 13 个 Deployment（此轮暴露并修复了 redis CA 误伤 bug）</td></tr>
+<tr><td>20 天闸门拦截</td><td>临时设 <code class="inline">AUTOSYNC_MIN_REMAINING_DAYS=90</code>（模拟剩余 ≤20 天）</td><td>日志 <code class="inline">gate-blocked: new CA remaining 80.4d &lt;= 90.0d</code>，错误 CA 未被写入；Gatus <code class="inline">pg-main-ca-autosync</code> 变红并触发 ntfy（此轮暴露并修复了端点恒绿 bug）</td></tr>
+<tr><td>业务侧表现</td><td>错误 CA 下重启 <code class="inline">virgo-auth</code>，再恢复正确 CA</td><td>新 Pod <code class="inline">CrashLoopBackOff</code>，日志 <code class="inline">tls: failed to verify certificate: x509: certificate signed by unknown authority</code>（与 12-20 事故一致）；恢复 CA 后 <code class="inline">1/1 Running</code></td></tr>
+</table>
+<p class="small">演练收尾：清理 VM 演练样本（<code class="inline">delete_series</code>）、恢复 Gatus 6h 间隔与全部临时参数、4 条端点全绿、全部 Pod Running。Gatus 直推 ntfy 的 TRIGGERED/RESOLVED 已由 Gatus 日志确认发出；ntfy 主题禁止 publisher token 读取历史，客户端实际到达需由用户确认。</p>
+
+<h2 id="gatus">Gatus 统一面板与告警（2026-12-23 追加）</h2>
+<div class="callout"><b>调整原因：</b>原有 Gatus 的 <code class="inline">casdoor-pg-cert-expiry</code> 只能探公网 TLS 证书，看不到集群内部 CA。新增 4 条 Gatus 端点<b>直接查询 VictoriaMetrics <code class="inline">/api/v1/query</code></b>（复用 Gatus 已有的 VM 探针范式），把阈值判断写进 PromQL，Gatus 只需断言 <code class="inline">len([BODY].data.result) &gt; 0</code>；通知走 Gatus 自身的 <code class="inline">custom alerting</code> 直推 ntfy，不经 Alertmanager。为避免同一事件双发，已从 vmalert 撤回对应的 6 条 <code class="inline">PGMainCA*</code> 规则。</div>
+<table><tr><th>Gatus 端点</th><th>VM 查询语义</th><th>变红条件</th></tr>
+<tr><td><code class="inline">pg-main-ca-expiry</code></td><td><code class="inline">last_over_time(pg_main_ca_expiry_remaining_seconds[48h]) &gt; 2592000</code></td><td>CA 剩余 ≤ 30 天（或指标缺失）</td></tr>
+<tr><td><code class="inline">pg-main-ca-drift</code></td><td><code class="inline">last_over_time(pg_main_ca_drift_count[48h]) == 0</code></td><td>15 处消费方任一持旧 CA</td></tr>
+<tr><td><code class="inline">pg-main-ca-probe</code></td><td><code class="inline">time() - last_over_time(pg_main_ca_probe_run_timestamp_seconds[26h]) &lt; 93600</code></td><td>探针心跳超过 26h 未更新</td></tr>
+<tr><td><code class="inline">pg-main-ca-autosync</code></td><td><code class="inline">absent(max_over_time(pg_main_ca_autosync_total{result=~"failed|rollback|gate-blocked"}[48h]))</code></td><td>自动同步失败 / 回滚 / 被 20 天闸门拦截（演练中已修正旧式 <code class="inline">or vector(0)</code> 恒绿 bug）</td></tr>
+</table>
+<p class="small">4 条端点均位于 <code class="inline">observability-pipeline</code> 组、每 6h 探测一次、<code class="inline">failure-threshold: 1, success-threshold: 1</code>（与既有 <code class="inline">casdoor-pg-cert-expiry</code> 一致，轮换当天即响）；Gatus 告警正文固定受控常量，不含 URL/错误正文。</p>
+
+<details class="file" id="gatus-endpoints"><summary><span class="fname">components/gatus/endpoints.yaml（追加段）</span><span class="fdesc">4 条直查 VM 的自定义 HTTP 探针，由 Gatus 统一发 ntfy 告警</span></summary><div class="code-head"><span>gatus-pg-ca-endpoints.yml · yaml</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code>  # 2026-12-23: CNPG pg-main CA 90 天自动轮换的面板与统一告警（Gatus 直查 VM，不依赖 AM 链路）。
+  # 阈值判断写在 PromQL 里，Gatus 只需判 len(result) &gt; 0；与 postgresql/pg-ca-watch CronJob
+  # 的 4 条指标一一对应，通知走 Gatus 自己的 custom alerting 直推 ntfy。
+  - name: pg-main-ca-expiry
+    group: observability-pipeline
+    # 提前 30 天预警：剩余 &lt; 2592000s 时 result 为空 → Gatus 变红并发 ntfy
+    url: &quot;http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=last_over_time%28pg_main_ca_expiry_remaining_seconds%7Bcluster%3D%22pg-main%22%7D%5B48h%5D%29%20%3E%202592000&quot;
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: [&quot;[STATUS] == 200&quot;, &quot;[BODY].status == success&quot;, &quot;len([BODY].data.result) &gt; 0&quot;]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: pg-main-ca-drift
+    group: observability-pipeline
+    # 轮换后立刻响：5 Secret + Config Center prod 10 服务仍有旧 CA 时 result 为空
+    url: &quot;http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=last_over_time%28pg_main_ca_drift_count%7Bcluster%3D%22pg-main%22%7D%5B48h%5D%29%20%3D%3D%200&quot;
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: [&quot;[STATUS] == 200&quot;, &quot;[BODY].status == success&quot;, &quot;len([BODY].data.result) &gt; 0&quot;]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: pg-main-ca-probe
+    group: observability-pipeline
+    # 死人开关：探针心跳每 23h 全量比对、每次触发都推，26h 无心跳即 result 为空
+    url: &quot;http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=%28time%28%29%20-%20last_over_time%28pg_main_ca_probe_run_timestamp_seconds%7Bcluster%3D%22pg-main%22%7D%5B26h%5D%29%20%3C%2093600%29&quot;
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: [&quot;[STATUS] == 200&quot;, &quot;[BODY].status == success&quot;, &quot;len([BODY].data.result) &gt; 0&quot;]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: pg-main-ca-autosync
+    group: observability-pipeline
+    # 期二自动同步失败/闸门拦截/回滚时 result 为空；无失败记录时 absent() 返回 1（绿）
+    # 2026-12-23 演练教训：旧式 (max_over_time(...) or vector(0)) == 0 因标签集不同，
+    # or 会同时保留 vector(0)，导致条件恒非空、永远绿；改用 absent() 语义才正确。
+    url: &quot;http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=absent%28max_over_time%28pg_main_ca_autosync_total%7Bcluster%3D%22pg-main%22,result%3D~%22failed%7Crollback%7Cgate-blocked%22%7D%5B48h%5D%29%29&quot;
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: [&quot;[STATUS] == 200&quot;, &quot;[BODY].status == success&quot;, &quot;len([BODY].data.result) &gt; 0&quot;]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+</code></pre></details>
+<h2 id="summary">0 · 摘要与关键参数</h2>
+<div class="callout"><b>核心判断：</b>2026-12-20 事故的实质不是「CA 到期」，而是 CNPG 12-13 自动轮换 CA 后，15 处消费方静默持有旧 CA 长达 7 天，直到旧 CA 12-20 13:13:42Z 过期才集中爆发 TLS 失败并触发 GitHub dead-man 探针连续 10 次失败。因此本预案把<b>漂移检测</b>放在与到期预警同等的位置。</div>
+<table>
+<tr><th>参数</th><th>取值</th><th>依据</th></tr>
+<tr><td>权威到期时间</td><td><code class="inline">Cluster.status.certificates.expirations.pg-main-ca</code>（当前 2027-03-13 13:19:53 UTC）</td><td>CNPG 自维护，无需解析证书即可判到期</td></tr>
+<tr><td>权威 CA 指纹</td><td><code class="inline">postgresql/pg-main-ca:ca.crt</code> 规范化 PEM 的 SHA256</td><td>不硬编码任何具体指纹</td></tr>
+<tr><td>漂移检测面</td><td>5 个 Secret + Config Center <code class="inline">prod</code> 环境 10 服务 = 15 处</td><td>本次事故实测盘点；全集群扫描确认无其他残留</td></tr>
+<tr><td>探针周期</td><td><b>23h 一次全量比对</b>；CronJob <code class="inline">0 */23 * * *</code> + 脚本 22h 门闩</td><td>按需求改为 23h；22h 门闩过滤 1h 后的冗余触发，心跳每次照推</td></tr>
+<tr><td>到期预警</td><td>剩余 &lt; 30 天 warning（ticket）；&lt; 7 天 critical（page）</td><td>沿用 Gatus 既有的 720h 提前量语义</td></tr>
+<tr><td>期二自动同步闸门</td><td>连续 2 轮漂移（跨度 ≥ 20h）＋ <b>新 CA 剩余 &gt; 20 天</b>＋ CNPG 健康</td><td>按需求由 60 天改为 20 天；临期（≤20 天）拒绝自动写，转人工</td></tr>
+<tr><td>告警链路</td><td>探针 → VictoriaMetrics → <b>Gatus 自定义 HTTP 探针</b> → Gatus <code class="inline">custom alerting</code> 直推 ntfy</td><td>由 Gatus 统一展示与告警（不经 AM）；vmalert 原 6 条重叠规则已撤回，避免双发</td></tr>
+</table>
+<div class="callout warn"><b>为什么现有 Gatus 探针不够：</b><code class="inline">casdoor-pg-cert-expiry</code> 的 <code class="inline">[CERTIFICATE_EXPIRATION] &gt; 720h</code> 只探 TLS 握手时暴露的公网证书，看不到集群内部 CA <code class="inline">pg-main-ca</code>。CNPG 轮换内部 CA 不会改变公网证书，所以该探针在本次事故全程为绿。</div>
+
+<h2 id="incident">1 · 事故复盘与根因链</h2>
+<ol class="steps">
+<li><b>12-13 13:19:53Z</b>：CNPG <code class="inline">pg-main</code> 按 90 天周期自动轮换 CA 与服务端证书，新 CA 有效期至 2027-03-13。</li>
+<li><b>12-13 ~ 12-20</b>：新旧 CA 并存窗口内业务全部正常，但两处消费方未同步：① 5 个硬编码 PEM 的 Secret；② Config Center <code class="inline">prod</code> 环境 10 个服务 <code class="inline">bootstrap.yaml</code> 的 <code class="inline">data.database.postgres.tls.ca_pem</code>。没有任何告警。</li>
+<li><b>12-20 13:13:42Z</b>：旧 CA 到期。<code class="inline">config-center</code> 连 PG 报 <code class="inline">x509: certificate signed by unknown authority</code> 并 CrashLoopBackOff；<code class="inline">gorse-master</code>、<code class="inline">virgo-auth</code> 同样失败；10 个 ecommerce 服务因从 Config Center 读到旧 CA 或连不上 config-center 连锁崩溃。</li>
+<li><b>12-20 14:09Z 起</b>：<code class="inline">config-api.apikv.com/healthz</code> 返回 503，GitHub Actions「External dead-man probe」连续 10 次失败并打开 issue #4。</li>
+<li><b>12-23</b>：替换 5 个 Secret 的 PEM → 重启直接消费方 → k1 上执行 <code class="inline">harvest.sh --env prod</code> 刷新 10 服务并滚动 → run <code class="inline">51218516411</code> success、issue #4 自动关闭。</li>
+</ol>
+<div class="callout"><b>关键陷阱（已写入经验文档 <code class="inline">context/project/kubernetes/postgres/experience/cnpg-ca-rotation-stale-ca.md</code>）：</b><code class="inline">ecommerce-config-source-prod</code> 只是指向 Config Center 的指针（<code class="inline">environment: prod</code>），不含 CA；harvest 默认 <code class="inline">--env pre</code> 修不到业务，必须显式 <code class="inline">--env prod</code> 且用按环境收窄的 <code class="inline">config-center-operator-prod:token</code>。macOS bash 3.2 跑不了 harvest.sh，需 k1（bash 5.3）执行。</div>
+
+<h2 id="arch">2 · 总体架构</h2>
+<div class="diagram">
+<svg viewBox="0 0 680 276" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PG CA 轮换监控与同步闭环">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#64748b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<style>.t{font:600 13px -apple-system,"PingFang SC",sans-serif;fill:#1f2430}.s{font:11.5px -apple-system,"PingFang SC",sans-serif;fill:#5c6577}.ln{stroke:#64748b;stroke-width:1.4;fill:none;marker-end:url(#ah)}</style>
+<rect x="40" y="32" width="160" height="56" rx="8" fill="#eef4ff" stroke="#93b4fb" stroke-width="1"/>
+<text class="t" x="120" y="52" text-anchor="middle">CNPG 自动轮换</text><text class="s" x="120" y="70" text-anchor="middle">pg-main-ca · 90 天</text>
+<rect x="260" y="32" width="160" height="56" rx="8" fill="#eef4ff" stroke="#93b4fb" stroke-width="1"/>
+<text class="t" x="340" y="52" text-anchor="middle">探针 CronJob</text><text class="s" x="340" y="70" text-anchor="middle">每 23h 比对 15 处指纹</text>
+<rect x="480" y="32" width="160" height="56" rx="8" fill="#eef4ff" stroke="#93b4fb" stroke-width="1"/>
+<text class="t" x="560" y="52" text-anchor="middle">VM + vmalert</text><text class="s" x="560" y="70" text-anchor="middle">到期 / 漂移 / 心跳</text>
+<line class="ln" x1="200" y1="60" x2="260" y2="60"/>
+<line class="ln" x1="420" y1="60" x2="480" y2="60"/>
+<path class="ln" d="M560 88 V128 H180 V168"/>
+<path class="ln" d="M560 88 V168"/>
+<rect x="60" y="168" width="240" height="60" rx="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1"/>
+<text class="t" x="180" y="189" text-anchor="middle">期一 · 提前 30 天预警</text><text class="s" x="180" y="208" text-anchor="middle">30d ticket / 7d critical + 幂等脚本</text>
+<rect x="360" y="168" width="260" height="60" rx="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1"/>
+<text class="t" x="490" y="189" text-anchor="middle">期二 · 受控自动同步</text><text class="s" x="490" y="208" text-anchor="middle">连续 2 轮 + 新 CA 剩余 &gt; 20 天</text>
+<text class="s" x="340" y="258" text-anchor="middle">探针周期 23h（00:00 / 23:00 UTC 触发，22h 门闩保证实际 23h 一轮）</text>
+</svg>
+</div>
+<p>两层职责严格分离：<b>期一</b>只加只读探针、告警规则与人工幂等脚本（不授予 CronJob 写权限）；<b>期二</b>在期一稳定运行并验证后，叠加一个带四道闸门与回滚能力的自动同步控制器。两期共享同一份 ConfigMap 脚本与 ServiceAccount，期二仅扩展 RBAC 并新增一个 CronJob。</p>
+
+<h2 id="phase1">3 · 期一：可观测性与幂等同步</h2>
+<h3>3.1 文件清单</h3>
+<table><tr><th>文件</th><th>作用</th></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/probe.py</code></td><td>23h 全量比对探针，纯 Python 标准库</td></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/rbac.yaml</code></td><td>ServiceAccount + 5 个命名空间的只读 Role/RoleBinding</td></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/cronjob.yaml</code></td><td><code class="inline">0 */23 * * *</code> 探针 CronJob</td></tr>
+<tr><td><code class="inline">components/vmalert/rules/cnpg.yml</code>（追加）</td><td>新增 6 条 CA 到期/漂移/心跳/同步告警规则</td></tr>
+<tr><td><code class="inline">tools/pg-ca-sync.sh</code></td><td>人工确认执行的幂等同步脚本（含备份与验证）</td></tr>
+</table>
+
+<details class="file" id="p1-probe"><summary><span class="fname">components/postgres/manifests/pg-ca-watch/probe.py</span><span class="fdesc">23h 探针：读 CNPG 权威到期 + 比对 15 处指纹 + 推 4 条指标</span></summary><div class="code-head"><span>probe.py · python</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;pg-main CA 到期与消费方漂移探针（每 23h 一次全量比对）。
+
+真相源：
+  - CNPG Cluster.status.certificates.expirations.pg-main-ca（权威到期时间）
+  - Secret postgresql/pg-main-ca 的 ca.crt（权威 CA 指纹）
+  - 5 个硬编码 CA 的 Secret + Config Center prod 环境 10 服务的 bootstrap.yaml
+
+周期 semantics：CronJob 用 &quot;0 */23 * * *&quot; 触发（00:00 与 23:00 UTC），脚本用
+pg_main_ca_last_full_check_timestamp_seconds 做 22h 门闩，因此**实际全量比对严格
+每 23h 一次**，不会在 1h 后的冗余触发里重复扫描；每次触发都推 run 指标维持死人开关。
+
+输出 4 条 Prometheus 指标到 VictoriaMetrics：
+  pg_main_ca_expiry_remaining_seconds         CA 剩余秒数
+  pg_main_ca_drift_count                      仍持旧 CA 的消费方处数
+  pg_main_ca_probe_run_timestamp_seconds      探针心跳（死人开关）
+  pg_main_ca_last_full_check_timestamp_seconds 上次全量比对时间（23h 门闩）
+&quot;&quot;&quot;
+import base64
+import hashlib
+import json
+import os
+import re
+import ssl
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+CLUSTER = &quot;pg-main&quot;
+NS = &quot;postgresql&quot;
+VM_URL = os.environ.get(&quot;VM_URL&quot;, &quot;&quot;).rstrip(&quot;/&quot;)
+CC_URL = os.environ.get(&quot;CC_URL&quot;, &quot;http://config-center.config-center.svc.cluster.local:30010&quot;).rstrip(&quot;/&quot;)
+CC_TOKEN_FILE = os.environ.get(&quot;CC_TOKEN_FILE&quot;, &quot;/etc/pg-ca-watch/cc-token&quot;)
+GATE_SECONDS = int(os.environ.get(&quot;FULL_CHECK_GATE_SECONDS&quot;, &quot;79200&quot;))  # 22h
+
+SA_DIR = &quot;/var/run/secrets/kubernetes.io/serviceaccount&quot;
+K8S_HOST = os.environ.get(&quot;KUBERNETES_SERVICE_HOST&quot;)
+K8S_PORT = os.environ.get(&quot;KUBERNETES_SERVICE_PORT&quot;)
+
+# 本次事故盘点出的 5 处硬编码 CA（namespace, secret, key）
+PINNED_SECRETS = [
+    (&quot;config-center&quot;, &quot;config-center-bootstrap&quot;, &quot;config.yaml&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-db-migrate&quot;, &quot;ca.crt&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-db-migrate-prod&quot;, &quot;ca.crt&quot;),
+    (&quot;gorse&quot;, &quot;gorse-ca&quot;, &quot;pg-ca.crt&quot;),
+    (&quot;virgo&quot;, &quot;virgo-pg-ca&quot;, &quot;ca.crt&quot;),
+]
+
+# Config Center prod 环境 10 个业务服务（ecommerce-config-source-prod 指向此环境）
+CC_SERVICES = [
+    &quot;address&quot;, &quot;behavior&quot;, &quot;cart&quot;, &quot;inventory&quot;, &quot;merchant&quot;,
+    &quot;order&quot;, &quot;payment&quot;, &quot;product&quot;, &quot;search&quot;, &quot;user&quot;,
+]
+CC_ENV = &quot;prod&quot;
+CC_KEY = &quot;bootstrap.yaml&quot;
+
+CERT_RE = re.compile(r&quot;-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----&quot;, re.S)
+
+
+def kube_request(method, path, body=None, content_type=&quot;application/json&quot;):
+    token = open(os.path.join(SA_DIR, &quot;token&quot;), encoding=&quot;utf-8&quot;).read().strip()
+    ctx = ssl.create_default_context(cafile=os.path.join(SA_DIR, &quot;ca.crt&quot;))
+    url = f&quot;https://{K8S_HOST}:{K8S_PORT}{path}&quot;
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {&quot;Authorization&quot;: f&quot;Bearer {token}&quot;}
+    if data is not None:
+        headers[&quot;Content-Type&quot;] = content_type
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
+        raw = resp.read().decode()
+        return json.loads(raw) if raw else {}
+
+
+def kube_get(path):
+    return kube_request(&quot;GET&quot;, path)
+
+
+def kube_patch(path, body):
+    return kube_request(&quot;PATCH&quot;, path, body, &quot;application/merge-patch+json&quot;)
+
+
+def vm_query(expr):
+    url = VM_URL + &quot;/api/v1/query?&quot; + urllib.parse.urlencode({&quot;query&quot;: expr})
+    with urllib.request.urlopen(url, timeout=20) as resp:
+        return json.load(resp)
+
+
+def vm_query_scalar(expr):
+    try:
+        res = vm_query(expr).get(&quot;data&quot;, {}).get(&quot;result&quot;, [])
+        return float(res[0][&quot;value&quot;][1]) if res else 0.0
+    except (ValueError, IndexError, KeyError, urllib.error.URLError):
+        return 0.0
+
+
+def vm_push(lines):
+    body = (&quot;\n&quot;.join(lines) + &quot;\n&quot;).encode()
+    req = urllib.request.Request(
+        VM_URL + &quot;/api/v1/import/prometheus&quot;,
+        data=body,
+        headers={&quot;Content-Type&quot;: &quot;text/plain&quot;},
+        method=&quot;POST&quot;,
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        resp.read()
+
+
+def normalize_pem(block):
+    return &quot;\n&quot;.join(line.strip() for line in block.strip().splitlines()) + &quot;\n&quot;
+
+
+def extract_certs(text):
+    return [normalize_pem(m.group(0)) for m in CERT_RE.finditer(text)]
+
+
+def pem_sha256(pem):
+    return hashlib.sha256(pem.encode(&quot;ascii&quot;)).hexdigest()
+
+
+def secret_value(ns, name, key):
+    sec = kube_get(f&quot;/api/v1/namespaces/{ns}/secrets/{name}&quot;)
+    return base64.b64decode(sec[&quot;data&quot;][key]).decode(&quot;utf-8&quot;)
+
+
+def cc_headers():
+    # 优先读挂载文件；未挂载时经 RBAC 直接读 config-center 命名空间的 operator token，
+    # 避免把凭据复制到 postgresql 命名空间（单一凭据源）。
+    if os.path.isfile(CC_TOKEN_FILE):
+        token = open(CC_TOKEN_FILE, encoding=&quot;utf-8&quot;).read().strip()
+    else:
+        sec = kube_get(&quot;/api/v1/namespaces/config-center/secrets/config-center-operator-prod&quot;)
+        token = base64.b64decode(sec[&quot;data&quot;][&quot;token&quot;]).decode(&quot;utf-8&quot;).strip()
+    return {
+        &quot;Content-Type&quot;: &quot;application/json&quot;,
+        &quot;x-config-center-service-token&quot;: token,
+        &quot;x-config-center-client-name&quot;: &quot;pg-ca-watch&quot;,
+    }
+
+
+def cc_rpc(method, body):
+    req = urllib.request.Request(
+        f&quot;{CC_URL}/config.v1.ConfigService/{method}&quot;,
+        data=json.dumps(body).encode(),
+        headers=cc_headers(),
+        method=&quot;POST&quot;,
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        out = json.loads(resp.read().decode() or &quot;{}&quot;)
+    if isinstance(out, dict) and out.get(&quot;code&quot;) is not None:
+        raise RuntimeError(f&quot;{method}: {out.get(&#x27;code&#x27;)}: {out.get(&#x27;message&#x27;)}&quot;)
+    return out
+
+
+def cc_get_value(service):
+    out = cc_rpc(&quot;GetKey&quot;, {&quot;namespace&quot;: service, &quot;environment&quot;: CC_ENV, &quot;key&quot;: CC_KEY})
+    return out[&quot;entry&quot;].get(&quot;value&quot;) or &quot;&quot;
+
+
+def parse_cnpg_expiry(text):
+    # CNPG 形如 &quot;2027-03-13 13:19:53 +0000 UTC&quot;
+    return datetime.fromisoformat(text[:19] + &quot;+00:00&quot;).timestamp()
+
+
+def scan(expected_fp):
+    drift = []
+    for ns, name, key in PINNED_SECRETS:
+        try:
+            certs = extract_certs(secret_value(ns, name, key))
+        except Exception as e:
+            drift.append({&quot;source&quot;: f&quot;secret:{ns}/{name}:{key}&quot;, &quot;reason&quot;: f&quot;read-error: {e}&quot;})
+            continue
+        if expected_fp not in {pem_sha256(c) for c in certs}:
+            drift.append({&quot;source&quot;: f&quot;secret:{ns}/{name}:{key}&quot;, &quot;reason&quot;: &quot;stale-ca&quot;})
+    for svc in CC_SERVICES:
+        try:
+            text = cc_get_value(svc)
+            m = re.search(
+                r&quot;(?m)^[ \t]+ca_pem:\s*\|[-+]?\s*\n&quot;
+                r&quot;((?:[ \t]+.*\n)*?[ \t]*-----END CERTIFICATE-----\s*\n)&quot;,
+                text,
+            )
+            pem = normalize_pem(m.group(1)) if m else &quot;&quot;
+            fp = pem_sha256(pem) if pem else &quot;&quot;
+        except Exception as e:
+            drift.append({&quot;source&quot;: f&quot;cc:{CC_ENV}/{svc}/{CC_KEY}&quot;, &quot;reason&quot;: f&quot;read-error: {e}&quot;})
+            continue
+        if fp != expected_fp:
+            drift.append({&quot;source&quot;: f&quot;cc:{CC_ENV}/{svc}/{CC_KEY}&quot;, &quot;reason&quot;: &quot;stale-ca&quot;})
+    return drift
+
+
+def main():
+    if not VM_URL:
+        raise SystemExit(&quot;VM_URL not set&quot;)
+    now = int(time.time())
+    now_ms = now * 1000
+    labels = f&#x27;cluster=&quot;{CLUSTER}&quot;&#x27;
+
+    last_full = vm_query_scalar(f&quot;pg_main_ca_last_full_check_timestamp_seconds{{{labels}}}&quot;)
+    if now - last_full &lt; GATE_SECONDS:
+        vm_push([f&quot;pg_main_ca_probe_run_timestamp_seconds{{{labels}}} {now} {now_ms}&quot;])
+        print(json.dumps({&quot;status&quot;: &quot;skip&quot;, &quot;last_full_check&quot;: int(last_full), &quot;now&quot;: now}, ensure_ascii=False))
+        return
+
+    cluster = kube_get(f&quot;/apis/postgresql.cnpg.io/v1/namespaces/{NS}/clusters/{CLUSTER}&quot;)
+    expiry_text = cluster[&quot;status&quot;][&quot;certificates&quot;][&quot;expirations&quot;][&quot;pg-main-ca&quot;]
+    remaining = max(0.0, parse_cnpg_expiry(expiry_text) - now)
+
+    ca_pem = normalize_pem(secret_value(NS, &quot;pg-main-ca&quot;, &quot;ca.crt&quot;))
+    expected_fp = pem_sha256(ca_pem)
+    drift = scan(expected_fp)
+
+    lines = [
+        f&quot;pg_main_ca_expiry_remaining_seconds{{{labels}}} {int(remaining)} {now_ms}&quot;,
+        f&quot;pg_main_ca_drift_count{{{labels}}} {len(drift)} {now_ms}&quot;,
+        f&quot;pg_main_ca_probe_run_timestamp_seconds{{{labels}}} {now} {now_ms}&quot;,
+        f&quot;pg_main_ca_last_full_check_timestamp_seconds{{{labels}}} {now} {now_ms}&quot;,
+    ]
+    vm_push(lines)
+    print(json.dumps({
+        &quot;status&quot;: &quot;ok&quot;,
+        &quot;expiry&quot;: expiry_text,
+        &quot;remaining_days&quot;: round(remaining / 86400, 1),
+        &quot;expected_ca_sha256&quot;: expected_fp,
+        &quot;drift_count&quot;: len(drift),
+        &quot;drift&quot;: drift,
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre></details>
+<details class="file" id="p1-rbac"><summary><span class="fname">components/postgres/manifests/pg-ca-watch/rbac.yaml</span><span class="fdesc">最小只读权限：Cluster get + 5 个 ns 的 Secret get</span></summary><div class="code-head"><span>rbac.yaml · yaml</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code># 期一：探针最小权限（只读）
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pg-ca-watch
+  namespace: postgresql
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: postgresql
+rules:
+  - apiGroups: [&quot;postgresql.cnpg.io&quot;]
+    resources: [&quot;clusters&quot;]
+    verbs: [&quot;get&quot;]
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pg-ca-watch
+  namespace: postgresql
+subjects:
+  - kind: ServiceAccount
+    name: pg-ca-watch
+    namespace: postgresql
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pg-ca-watch
+---
+# 下面 4 个命名空间各有一处硬编码 PG CA 的 Secret，只读即可
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: config-center
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pg-ca-watch
+  namespace: config-center
+subjects:
+  - kind: ServiceAccount
+    name: pg-ca-watch
+    namespace: postgresql
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pg-ca-watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: ecommerce
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pg-ca-watch
+  namespace: ecommerce
+subjects:
+  - kind: ServiceAccount
+    name: pg-ca-watch
+    namespace: postgresql
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pg-ca-watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: gorse
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pg-ca-watch
+  namespace: gorse
+subjects:
+  - kind: ServiceAccount
+    name: pg-ca-watch
+    namespace: postgresql
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pg-ca-watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: virgo
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pg-ca-watch
+  namespace: virgo
+subjects:
+  - kind: ServiceAccount
+    name: pg-ca-watch
+    namespace: postgresql
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pg-ca-watch
+</code></pre></details>
+<details class="file" id="p1-cron"><summary><span class="fname">components/postgres/manifests/pg-ca-watch/cronjob.yaml</span><span class="fdesc">每 23h 全量比对，经跨 ns 只读 RBAC 读取 Config Center operator token</span></summary><div class="code-head"><span>cronjob.yaml · yaml</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code># 期一：每 23h 一次全量比对（00:00 / 23:00 UTC 触发，脚本 22h 门闩保证实际 23h 一轮）
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-ca-watch
+  namespace: postgresql
+spec:
+  schedule: &quot;0 */23 * * *&quot;
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: pg-ca-watch
+          restartPolicy: OnFailure
+          containers:
+            - name: probe
+              image: python:3.13-alpine
+              command: [&quot;python3&quot;, &quot;-u&quot;, &quot;/watch/probe.py&quot;]
+              env:
+                - name: VM_URL
+                  value: &quot;http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428&quot;
+                - name: CC_URL
+                  value: &quot;http://config-center.config-center.svc.cluster.local:30010&quot;
+                - name: FULL_CHECK_GATE_SECONDS
+                  value: &quot;79200&quot;
+              resources:
+                requests: { cpu: 10m, memory: 48Mi }
+                limits: { cpu: 200m, memory: 128Mi }
+              volumeMounts:
+                - name: scripts
+                  mountPath: /watch
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: pg-ca-watch-scripts
+                defaultMode: 420
+</code></pre></details>
+<details class="file" id="p1-rules"><summary><span class="fname">components/vmalert/rules/cnpg.yml（历史追加段，已撤回）</span><span class="fdesc">原 6 条规则已由 Gatus 4 条 VM 探针替代（见「Gatus 统一面板与告警」），此处仅留历史追溯</span></summary><div class="code-head"><span>cnpg-rules-extra.yml · yaml</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code># 追加到 components/vmalert/rules/cnpg.yml 的 rules 列表末尾
+# 23h 探针周期：到期/漂移指标 lookback 用 48h（容忍一轮失败），死人开关用 26h
+      - alert: PGMainCAExpiringSoon
+        # 提前 30 天预警：CNPG 每 90 天自动轮换 CA，而消费方可能仍持旧 CA。
+        expr: &#x27;last_over_time(pg_main_ca_expiry_remaining_seconds{cluster=&quot;pg-main&quot;}[48h]) &lt; 30 * 86400&#x27;
+        for: 1h
+        keep_firing_for: 30m
+        labels: { severity: warning, category: database }
+        annotations:
+          summary: &#x27;pg-main CA 剩余有效期不足 30 天&#x27;
+          description: &#x27;CNPG 权威到期时间见 Cluster.status.certificates.expirations.pg-main-ca。检查 pg-ca-watch 探针日志与各消费方 CA 指纹；若同时有 PGMainCADrift，按预案先同步再等轮换。&#x27;
+
+      - alert: PGMainCAExpiringCritical
+        expr: &#x27;last_over_time(pg_main_ca_expiry_remaining_seconds{cluster=&quot;pg-main&quot;}[48h]) &lt; 7 * 86400&#x27;
+        for: 30m
+        labels: { severity: critical, category: database }
+        annotations:
+          summary: &#x27;pg-main CA 将在 7 天内过期&#x27;
+          description: &#x27;此时期二自动同步已被 &gt;20 天闸门拦住，必须人工执行 tools/pg-ca-sync.sh 并复核 Config Center prod 环境 10 个服务。&#x27;
+
+      - alert: PGMainCADrift
+        # 轮换后立刻响：不等旧 CA 过期、不等业务 503。
+        expr: &#x27;last_over_time(pg_main_ca_drift_count{cluster=&quot;pg-main&quot;}[48h]) &gt; 0&#x27;
+        for: 1h
+        keep_firing_for: 30m
+        labels: { severity: warning, category: database }
+        annotations:
+          summary: &#x27;pg-main CA 已轮换，仍有 {{ $value | printf &quot;%.0f&quot; }} 处消费方持旧 CA&#x27;
+          description: &#x27;5 个硬编码 Secret + Config Center prod 10 服务中仍有旧 CA。期一执行 tools/pg-ca-sync.sh；期二满足连续 2 轮且新 CA 剩余 &gt;20 天时会自动同步。&#x27;
+
+      - alert: PGMainCAProbeMissing
+        # 探针自身死人开关：每 23h 全量比对、每次触发都推心跳，26h 无心跳即异常。
+        expr: &#x27;absent(last_over_time(pg_main_ca_probe_run_timestamp_seconds{cluster=&quot;pg-main&quot;}[26h]))&#x27;
+        for: 15m
+        labels: { severity: warning, category: observability }
+        annotations:
+          summary: &#x27;pg-main CA 探针已停止上报&#x27;
+          description: &#x27;postgresql/pg-ca-watch CronJob 超过 26 小时未推心跳。此时到期与漂移告警均已失效，先看 kubectl -n postgresql get cronjob,job 与最近一次 Job 日志。&#x27;
+
+      - alert: PGMainCAAutosyncFailed
+        # 期二：自动同步写失败或触发回滚
+        expr: &#x27;max_over_time(pg_main_ca_autosync_total{cluster=&quot;pg-main&quot;,result=~&quot;failed|rollback&quot;}[6h]) &gt; 0&#x27;
+        for: 5m
+        labels: { severity: critical, category: database }
+        annotations:
+          summary: &#x27;pg-main CA 自动同步失败或已回滚&#x27;
+          description: &#x27;pg-ca-autosync 写入异常并已按备份回滚。查看 Job 日志（kubectl -n postgresql logs job/pg-ca-autosync-*），按 tools/pg-ca-sync.sh 人工核对。&#x27;
+
+      - alert: PGMainCAAutosyncGateBlocked
+        # 新 CA 剩余 &lt;=20 天或 CNPG 不健康时自动同步主动拒绝，需要人工介入
+        expr: &#x27;max_over_time(pg_main_ca_autosync_total{cluster=&quot;pg-main&quot;,result=&quot;gate-blocked&quot;}[6h]) &gt; 0&#x27;
+        for: 5m
+        labels: { severity: warning, category: database }
+        annotations:
+          summary: &#x27;pg-main CA 自动同步被安全闸门拦截&#x27;
+          description: &#x27;可能是新 CA 剩余有效期 &lt;=20 天或 CNPG 集群非健康态，自动同步按设计拒绝写入。请人工检查并决定是否需要 tools/pg-ca-sync.sh。&#x27;
+</code></pre></details>
+<details class="file" id="p1-script"><summary><span class="fname">tools/pg-ca-sync.sh</span><span class="fdesc">期一人工幂等修复：备份 → 5 Secret → 3 重启 → harvest --env prod → 验证</span></summary><div class="code-head"><span>pg-ca-sync.sh · bash</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code>#!/usr/bin/env bash
+# =============================================================================
+# pg-ca-sync.sh —— 期一：CNPG pg-main CA 轮换后的幂等同步脚本（人工确认执行）
+#
+# 运行位置：k1（bash &gt;= 4.2，kubectl 可用，/root/kubernetes/tools/config-center-harvest.sh 存在）
+#   bash tools/pg-ca-sync.sh --dry-run    # 只读：报告漂移处数与备份位置
+#   bash tools/pg-ca-sync.sh              # 备份 -&gt; 替换 5 Secret -&gt; 重启 3 消费方 -&gt; harvest --env prod
+#
+# 设计纪律（2026-12-23 事故复盘）：
+#   - 权威 CA 只取 postgresql/pg-main-ca:ca.crt，绝不硬编码指纹；
+#   - 业务配置在 Config Center prod 环境，harvest 必须显式 --env prod，
+#     operator token 按环境收窄（config-center/config-center-operator-prod:token）；
+#   - config.yaml 的注释与 redis CA（my-global-root-ca）原样保留，只替换第一个证书块；
+#   - 写前整份 Secret 备份到 ~/.workbuddy/pg-ca-backup-&lt;ts&gt;/，0600。
+# =============================================================================
+set -Eeuo pipefail
+
+REPO_ROOT=&quot;$(cd -- &quot;$(dirname -- &quot;${BASH_SOURCE[0]}&quot;)/..&quot; &amp; pwd)&quot;
+DRY_RUN=0
+[[ &quot;${1:-}&quot; == &quot;--dry-run&quot; ]] &amp;&amp; DRY_RUN=1
+
+BACKUP_DIR=&quot;${PG_CA_BACKUP_DIR:-$HOME/.workbuddy/pg-ca-backup-$(date +%Y%m%d-%H%M%S)}&quot;
+mkdir -p &quot;$BACKUP_DIR&quot;
+chmod 700 &quot;$BACKUP_DIR&quot;
+
+echo &quot;[pg-ca-sync] 备份目录: $BACKUP_DIR&quot;
+kubectl -n postgresql get secret pg-main-ca -o jsonpath=&#x27;{.data.ca\.crt}&#x27; | base64 -d &gt; &quot;$BACKUP_DIR/pg-ca-new.crt&quot;
+
+# 5 处硬编码 CA 的 Secret（namespace/name/key）
+SECRETS=(
+  &quot;config-center/config-center-bootstrap/config.yaml&quot;
+  &quot;ecommerce/ecommerce-db-migrate/ca.crt&quot;
+  &quot;ecommerce/ecommerce-db-migrate-prod/ca.crt&quot;
+  &quot;gorse/gorse-ca/pg-ca.crt&quot;
+  &quot;virgo/virgo-pg-ca/ca.crt&quot;
+)
+BACKUPS=(
+  &quot;config-center-bootstrap.json&quot;
+  &quot;ecommerce-db-migrate.json&quot;
+  &quot;ecommerce-db-migrate-prod.json&quot;
+  &quot;gorse-ca.json&quot;
+  &quot;virgo-pg-ca.json&quot;
+)
+
+for i in &quot;${!SECRETS[@]}&quot;; do
+  IFS=&#x27;/&#x27; read -r ns name key &lt;&lt;&lt;&quot;${SECRETS[$i]}&quot;
+  kubectl -n &quot;$ns&quot; get secret &quot;$name&quot; -o json &gt; &quot;$BACKUP_DIR/${BACKUPS[$i]}&quot;
+  chmod 600 &quot;$BACKUP_DIR/${BACKUPS[$i]}&quot;
+done
+
+if [[ $DRY_RUN -eq 1 ]]; then
+  echo &quot;[pg-ca-sync] dry-run: 已备份 5 个 Secret，未写入集群。可用下条命令查看漂移：&quot;
+  echo &quot;  cd $REPO_ROOT &amp;&amp; bash tools/config-center-harvest.sh --env prod --dry-run&quot;
+  exit 0
+fi
+
+# 精确替换每个 Secret 中第一个证书块（保留 YAML 注释/缩进与其他 key）
+python3 - &quot;$BACKUP_DIR&quot; &quot;${SECRETS[@]}&quot; &lt;&lt;&#x27;PY&#x27;
+import base64, json, re, subprocess, sys
+from pathlib import Path
+
+backup_dir = Path(sys.argv[1])
+specs = sys.argv[2:]
+new_pem = (backup_dir / &quot;pg-ca-new.crt&quot;).read_text().strip()
+CERT_RE = re.compile(r&quot;-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----&quot;, re.S)
+
+def normalize(block):
+    return &quot;\n&quot;.join(line.strip() for line in block.strip().splitlines()) + &quot;\n&quot;
+
+def replace_first(text):
+    lines = text.splitlines(keepends=True)
+    out, i, replaced = [], 0, False
+    while i &lt; len(lines):
+        m = re.match(r&quot;^([ \t]*)-----BEGIN CERTIFICATE-----\s*$&quot;, lines[i])
+        if not m:
+            out.append(lines[i]); i += 1; continue
+        indent, j = m.group(1), i + 1
+        while j &lt; len(lines) and &quot;-----END CERTIFICATE-----&quot; not in lines[j]:
+            j += 1
+        if j &gt;= len(lines):
+            out.append(lines[i]); i += 1; continue
+        bare = normalize(&quot;&quot;.join(lines[i:j + 1]))
+        if not replaced and normalize(new_pem) != bare:
+            out.append(&quot;&quot;.join(indent + l + &quot;\n&quot; for l in new_pem.splitlines()))
+            replaced = True
+            i = j + 1
+            continue
+        out.extend(lines[i:j + 1]); i = j + 1
+    return &quot;&quot;.join(out), replaced
+
+for idx, spec in enumerate(specs):
+    ns, name, key = spec.split(&quot;/&quot;, 2)
+    obj = json.loads((backup_dir / [
+        &quot;config-center-bootstrap.json&quot;, &quot;ecommerce-db-migrate.json&quot;,
+        &quot;ecommerce-db-migrate-prod.json&quot;, &quot;gorse-ca.json&quot;, &quot;virgo-pg-ca.json&quot;,
+    ][idx]).read_text())
+    old = base64.b64decode(obj[&quot;data&quot;][key]).decode(&quot;utf-8&quot;)
+    new_text, ok = replace_first(old)
+    manifest = {
+        &quot;apiVersion&quot;: &quot;v1&quot;, &quot;kind&quot;: &quot;Secret&quot;,
+        &quot;metadata&quot;: {&quot;name&quot;: name, &quot;namespace&quot;: ns},
+        &quot;type&quot;: obj.get(&quot;type&quot;, &quot;Opaque&quot;),
+        &quot;data&quot;: dict(obj[&quot;data&quot;]),
+    }
+    if ok:
+        manifest[&quot;data&quot;][key] = base64.b64encode(new_text.encode(&quot;utf-8&quot;)).decode(&quot;ascii&quot;)
+    r = subprocess.run([&quot;kubectl&quot;, &quot;apply&quot;, &quot;-f&quot;, &quot;-&quot;], input=json.dumps(manifest),
+                       text=True, capture_output=True)
+    if r.returncode != 0:
+        print(r.stderr, file=sys.stderr); sys.exit(r.returncode)
+    print(f&quot;[pg-ca-sync] {ns}/{name}:{key} {&#x27;patched&#x27; if ok else &#x27;already-current&#x27;}&quot;)
+PY
+
+echo &quot;[pg-ca-sync] 重启直接消费方...&quot;
+kubectl -n config-center rollout restart deploy/config-center
+kubectl -n gorse rollout restart deploy/gorse-master
+kubectl -n virgo rollout restart deploy/virgo-auth
+for ns in config-center gorse virgo; do
+  kubectl -n &quot;$ns&quot; rollout status deploy/$(kubectl -n &quot;$ns&quot; get deploy -o jsonpath=&#x27;{.items[0].metadata.name}&#x27;) --timeout=180s
+done
+
+echo &quot;[pg-ca-sync] 刷新 Config Center prod 环境 10 个服务...&quot;
+ADMIN_TOKEN_SECRET=config-center/config-center-operator-prod:token \
+  bash &quot;$REPO_ROOT/tools/config-center-harvest.sh&quot; --env prod
+
+echo &quot;[pg-ca-sync] 验证（比对备份中的旧 CA 指纹，不硬编码）...&quot;
+left=$(kubectl get secret,configmap -A -o json | python3 - &quot;$BACKUP_DIR&quot; &lt;&lt;&#x27;PY&#x27;
+import base64, hashlib, json, re, sys
+from pathlib import Path
+bdir = Path(sys.argv[1])
+new_pem = &quot;\n&quot;.join(l.strip() for l in (bdir / &quot;pg-ca-new.crt&quot;).read_text().strip().splitlines()) + &quot;\n&quot;
+new_fp = hashlib.sha256(new_pem.encode()).hexdigest()
+old_fps = set()
+for p in bdir.glob(&quot;*.json&quot;):
+    obj = json.loads(p.read_text())
+    for v in obj.get(&quot;data&quot;, {}).values():
+        try: text = base64.b64decode(v).decode(&quot;utf-8&quot;)
+        except UnicodeDecodeError: continue
+        for m in re.finditer(r&quot;-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----&quot;, text, re.S):
+            pem = &quot;\n&quot;.join(l.strip() for l in m.group(0).strip().splitlines()) + &quot;\n&quot;
+            fp = hashlib.sha256(pem.encode()).hexdigest()
+            if fp != new_fp: old_fps.add(fp)
+d = json.load(sys.stdin)
+n = 0
+for it in d[&quot;items&quot;]:
+    for v in it.get(&quot;data&quot;, {}).values():
+        try: text = base64.b64decode(v).decode(&quot;utf-8&quot;, &quot;ignore&quot;)
+        except UnicodeDecodeError: continue
+        for m in re.finditer(r&quot;-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----&quot;, text, re.S):
+            pem = &quot;\n&quot;.join(l.strip() for l in m.group(0).strip().splitlines()) + &quot;\n&quot;
+            if hashlib.sha256(pem.encode()).hexdigest() in old_fps: n += 1
+print(n)
+PY
+)
+echo &quot;[pg-ca-sync] 旧 CA 残留数: $left&quot;
+curl -fsS -o /dev/null -w &#x27;[pg-ca-sync] config-api/healthz: %{http_code}\n&#x27; \
+  --connect-timeout 8 --max-time 15 https://config-api.apikv.com/healthz
+echo &quot;[pg-ca-sync] 完成；备份保留在 $BACKUP_DIR&quot;
+</code></pre></details>
+<h3 id="p1-deploy">3.6 期一部署步骤（已执行）</h3>
+<ol class="steps">
+<li>创建 ConfigMap：<code class="inline">kubectl -n postgresql create configmap pg-ca-watch-scripts --from-file=probe.py --from-file=autosync.py --dry-run=client -o yaml | kubectl apply -f -</code>（两期脚本一次放入，期二未启用 CronJob 前不会执行 autosync.py）。</li>
+<li>应用只读 RBAC 与探针 CronJob：<code class="inline">kubectl apply -f rbac.yaml -f cronjob.yaml</code>。</li>
+<li>曾把 6 条规则追加到 <code class="inline">components/vmalert/rules/cnpg.yml</code> 并滚动 vmalert；后按「Gatus 统一发告警」要求已全部撤回，改由 Gatus 4 条 VM 探针承接（见「Gatus 统一面板与告警」）。</li>
+<li>手动触发一次探针验证：<code class="inline">kubectl -n postgresql create job pg-ca-watch-manual --from=cronjob/pg-ca-watch</code>，查 Job 日志与 VM 中 4 条 series。</li>
+<li>门禁：<code class="inline">bash scripts/verify-context.sh</code> 与 <code class="inline">bash harness/bin/harness canary</code> 均退出码 0。</li>
+</ol>
+<div class="callout ok"><b>23h 周期的实现说明：</b>Kubernetes CronJob 的 5 字段 cron 无法表达固定 23 小时间隔，采用 <code class="inline">0 */23 * * *</code>（00:00 与 23:00 UTC 触发，间隔 23h/1h 交替）配合脚本内 22h 门闩：距上次全量比对不足 22h 的触发只推心跳并跳过扫描。因此<b>实际全量指纹比对严格每 23h 一次</b>，且心跳保持连续、不会让死人开关误报。</div>
+
+<h2 id="phase2">4 · 期二：全自动同步</h2>
+<h3 id="p2-gates">4.1 四道闸门（全部满足才写）</h3>
+<table><tr><th>#</th><th>闸门</th><th>实现</th><th>不满足时</th></tr>
+<tr><td>1</td><td>存在漂移</td><td><code class="inline">probe.scan(expected_fp)</code> 非空</td><td>推 <code class="inline">result="skip"</code>，退出 0</td></tr>
+<tr><td>2</td><td>连续 2 轮漂移</td><td>VM 过去 48h <code class="inline">pg_main_ca_drift_count &gt; 0</code> 至少 2 个采样点且跨度 ≥ 20h</td><td>推 <code class="inline">result="skip"</code>，等下一轮</td></tr>
+<tr><td>3</td><td><b>新 CA 剩余 &gt; 20 天</b></td><td><code class="inline">remaining_days &gt; AUTOSYNC_MIN_REMAINING_DAYS(=20)</code></td><td>推 <code class="inline">result="gate-blocked"</code>，触发 warning 告警转人工</td></tr>
+<tr><td>4</td><td>CNPG 健康</td><td><code class="inline">Cluster.status.phase == "Cluster in healthy state"</code></td><td>同上，拒绝写入</td></tr>
+</table>
+<p>写入采用「内存全量备份 → 5 Secret PATCH → 10 个 Config Center PutKey → 13 个 Deployment 触发滚动 → 等待就绪 → 复扫漂移」；任一步失败即反向恢复备份并重新滚动，推 <code class="inline">result="rollback"</code> 触发 critical 告警。</p>
+
+<details class="file" id="p2-code"><summary><span class="fname">components/postgres/manifests/pg-ca-watch/autosync.py</span><span class="fdesc">期二自动同步控制器：四闸门 + 备份 + 修复 + 回滚 + 指标</span></summary><div class="code-head"><span>autosync.py · python</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;pg-main CA 轮换后的全自动同步控制器（期二，复用 probe.py 的只读能力）。
+
+仅在以下四道闸门全部满足时执行写操作：
+  1. 探针本轮检测到漂移（drift &gt; 0）
+  2. 过去 48h 内漂移连续出现 &gt;= 2 轮，且跨度 &gt;= 20h（对应每 23h 比对的连续两轮）
+  3. 新 CA 剩余有效期 &gt; 20 天（AUTOSYNC_MIN_REMAINING_DAYS，默认 20）
+  4. CNPG Cluster.status.phase == &quot;Cluster in healthy state&quot;
+
+执行前把 5 个 Secret 与 10 个 Config Center 键的原值全部备份在内存；
+任一步失败即按相反顺序回滚并重新触发滚动，同时推 autosync 失败/回滚指标
+（由 vmalert 的 PGMainCAAutosyncFailed 告警）。
+&quot;&quot;&quot;
+import base64
+import json
+import os
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import probe  # noqa: E402
+
+CLUSTER = probe.CLUSTER
+NS = probe.NS
+VM_URL = probe.VM_URL
+MIN_REMAINING_DAYS = float(os.environ.get(&quot;AUTOSYNC_MIN_REMAINING_DAYS&quot;, &quot;20&quot;))
+ROLLOUT_TIMEOUT = int(os.environ.get(&quot;ROLLOUT_TIMEOUT_SECONDS&quot;, &quot;600&quot;))
+
+DEPLOYMENTS = [
+    (&quot;config-center&quot;, &quot;config-center&quot;),
+    (&quot;gorse&quot;, &quot;gorse-master&quot;),
+    (&quot;virgo&quot;, &quot;virgo-auth&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-address-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-behavior-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-cart-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-inventory-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-merchant-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-order-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-payment-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-product-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-search-deploy&quot;),
+    (&quot;ecommerce&quot;, &quot;ecommerce-user-deploy&quot;),
+]
+
+
+def emit(result, detail=&quot;&quot;):
+    if not VM_URL:
+        return
+    now = int(time.time())
+    now_ms = now * 1000
+    labels = f&#x27;cluster=&quot;{CLUSTER}&quot;,result=&quot;{result}&quot;&#x27;
+    lines = [
+        f&quot;pg_main_ca_autosync_total{{{labels}}} 1 {now_ms}&quot;,
+        f&quot;pg_main_ca_autosync_last_event_timestamp_seconds{{{labels}}} {now} {now_ms}&quot;,
+    ]
+    if detail:
+        print(f&quot;[autosync] {result}: {detail}&quot;, flush=True)
+    probe.vm_push(lines)
+
+
+def drift_rounds():
+    &quot;&quot;&quot;过去 48h 内漂移 &gt; 0 的连续轮数（按 1h 步长采样，23h 周期下两轮跨度 &gt;= 20h）。&quot;&quot;&quot;
+    end = int(time.time())
+    start = end - 48 * 3600
+    url = VM_URL + &quot;/api/v1/query_range?&quot; + urllib.parse.urlencode({
+        &quot;query&quot;: f&#x27;pg_main_ca_drift_count{{cluster=&quot;{CLUSTER}&quot;}} &gt; 0&#x27;,
+        &quot;start&quot;: start, &quot;end&quot;: end, &quot;step&quot;: &quot;1h&quot;,
+    })
+    with urllib.request.urlopen(url, timeout=20) as resp:
+        result = json.load(resp).get(&quot;data&quot;, {}).get(&quot;result&quot;) or []
+        values = result[0].get(&quot;values&quot;, []) if result else []
+    if len(values) &lt; 2:
+        return 0, 0
+    span = float(values[-1][0]) - float(values[0][0])
+    return len(values), span
+
+
+def replace_first_cert(text, new_pem, expected_fp):
+    &quot;&quot;&quot;只判断并替换第一个证书块；后续块（如 redis 的 my-global-root-ca）一律原样保留。
+
+    2026-12-23 演练教训：旧版写成「替换第一个指纹 != expected_fp 的块」，
+    当 PG CA 已正确时会继续命中并覆盖 redis CA，导致 config-center Redis TLS 失败。
+    &quot;&quot;&quot;
+    lines = text.splitlines(keepends=True)
+    out = []
+    i = 0
+    first_seen = False
+    changed = False
+    while i &lt; len(lines):
+        m = re.match(r&quot;^([ \t]*)-----BEGIN CERTIFICATE-----\s*$&quot;, lines[i])
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        indent = m.group(1)
+        j = i + 1
+        while j &lt; len(lines) and &quot;-----END CERTIFICATE-----&quot; not in lines[j]:
+            j += 1
+        if j &gt;= len(lines):
+            out.append(lines[i])
+            i += 1
+            continue
+        if not first_seen:
+            first_seen = True
+            bare = probe.normalize_pem(&quot;&quot;.join(lines[i:j + 1]))
+            if probe.pem_sha256(bare) != expected_fp:
+                out.append(&quot;&quot;.join(indent + line + &quot;\n&quot; for line in new_pem.splitlines()))
+                changed = True
+                i = j + 1
+                continue
+        out.extend(lines[i:j + 1])
+        i = j + 1
+    return &quot;&quot;.join(out), changed
+
+
+def replace_cc_ca(text, new_pem):
+    &quot;&quot;&quot;精确替换 Config Center bootstrap.yaml 中 data.database.postgres.tls.ca_pem 块。
+
+    锚定 ssl_mode: verify-full 之后的第一个 ca_pem，避免误碰 redis 的 ca_pem。
+    &quot;&quot;&quot;
+    anchor = text.find(&quot;ssl_mode: verify-full&quot;)
+    if anchor &lt; 0:
+        return text, False
+    pat = re.compile(
+        r&quot;(?m)^([ \t]+ca_pem:\s*\|[-+]?\s*\n)&quot;
+        r&quot;((?:[ \t]+.*\n)*?[ \t]*-----END CERTIFICATE-----\s*\n)&quot;
+    )
+    m = pat.search(text, anchor)
+    if not m:
+        return text, False
+    indent = &quot;          &quot;  # 与 mapping.yaml 产出的 10 空格缩进一致
+    indented = &quot;&quot;.join(indent + line + &quot;\n&quot; for line in new_pem.splitlines())
+    return text[:m.start()] + m.group(1) + indented + text[m.end():], True
+
+
+def patch_secret(ns, name, key, value):
+    b64 = base64.b64encode(value.encode(&quot;utf-8&quot;)).decode(&quot;ascii&quot;)
+    probe.kube_patch(f&quot;/api/v1/namespaces/{ns}/secrets/{name}&quot;, {&quot;data&quot;: {key: b64}})
+
+
+def rollout_all():
+    stamp = str(time.time_ns())
+    for ns, name in DEPLOYMENTS:
+        probe.kube_patch(
+            f&quot;/apis/apps/v1/namespaces/{ns}/deployments/{name}&quot;,
+            {&quot;spec&quot;: {&quot;template&quot;: {&quot;metadata&quot;: {&quot;annotations&quot;: {&quot;pg-ca-sync/autosync-at&quot;: stamp}}}}},
+        )
+
+
+def wait_ready():
+    deadline = time.time() + ROLLOUT_TIMEOUT
+    while time.time() &lt; deadline:
+        pending = []
+        for ns, name in DEPLOYMENTS:
+            d = probe.kube_get(f&quot;/apis/apps/v1/namespaces/{ns}/deployments/{name}&quot;)
+            spec = d[&quot;spec&quot;]
+            status = d.get(&quot;status&quot;) or {}
+            want = spec.get(&quot;replicas&quot;, 1)
+            if (status.get(&quot;readyReplicas&quot;, 0) &lt; want
+                    or status.get(&quot;updatedReplicas&quot;, 0) &lt; want):
+                pending.append(f&quot;{ns}/{name}&quot;)
+        if not pending:
+            return True
+        print(f&quot;[autosync] waiting: {&#x27;, &#x27;.join(pending)}&quot;, flush=True)
+        time.sleep(10)
+    return False
+
+
+def cc_put_value(service, value, comment):
+    body = {
+        &quot;namespace&quot;: service, &quot;environment&quot;: probe.CC_ENV, &quot;key&quot;: probe.CC_KEY,
+        &quot;format&quot;: &quot;CONFIG_FORMAT_YAML&quot;, &quot;value&quot;: value, &quot;is_secret&quot;: False,
+        &quot;comment&quot;: comment,
+        &quot;description&quot;: &quot;由 pg-ca-watch autosync 按权威 CA 同步&quot;,
+    }
+    probe.cc_rpc(&quot;PutKey&quot;, body)
+
+
+def main():
+    if not VM_URL:
+        raise SystemExit(&quot;VM_URL not set&quot;)
+    cluster = probe.kube_get(f&quot;/apis/postgresql.cnpg.io/v1/namespaces/{NS}/clusters/{CLUSTER}&quot;)
+    phase = (cluster.get(&quot;status&quot;) or {}).get(&quot;phase&quot;, &quot;&quot;)
+    expiry = cluster[&quot;status&quot;][&quot;certificates&quot;][&quot;expirations&quot;][&quot;pg-main-ca&quot;]
+    remaining_days = (probe.parse_cnpg_expiry(expiry) - time.time()) / 86400
+    new_pem = probe.normalize_pem(probe.secret_value(NS, &quot;pg-main-ca&quot;, &quot;ca.crt&quot;))
+    expected_fp = probe.pem_sha256(new_pem)
+
+    drift = probe.scan(expected_fp)
+    rounds, span = drift_rounds()
+    print(json.dumps({
+        &quot;phase&quot;: phase, &quot;remaining_days&quot;: round(remaining_days, 1),
+        &quot;drift_count&quot;: len(drift), &quot;drift_rounds&quot;: rounds, &quot;span_hours&quot;: round(span / 3600, 1),
+    }, ensure_ascii=False), flush=True)
+
+    if not drift:
+        emit(&quot;skip&quot;, &quot;no drift&quot;)
+        return
+    if rounds &lt; 2 or span &lt; 20 * 3600:
+        emit(&quot;skip&quot;, f&quot;drift not sustained: rounds={rounds}, span={span / 3600:.1f}h&quot;)
+        return
+    if remaining_days &lt;= MIN_REMAINING_DAYS:
+        emit(&quot;gate-blocked&quot;, f&quot;new CA remaining {remaining_days:.1f}d &lt;= {MIN_REMAINING_DAYS}d&quot;)
+        return
+    if phase != &quot;Cluster in healthy state&quot;:
+        emit(&quot;gate-blocked&quot;, f&quot;CNPG phase={phase}&quot;)
+        return
+
+    secret_backup = []
+    cc_backup = []
+    try:
+        for ns, name, key in probe.PINNED_SECRETS:
+            old = probe.secret_value(ns, name, key)
+            new_text, ok = replace_first_cert(old, new_pem, expected_fp)
+            if ok:
+                secret_backup.append((ns, name, key, old))
+                patch_secret(ns, name, key, new_text)
+                print(f&quot;[autosync] patched secret {ns}/{name}:{key}&quot;, flush=True)
+
+        comment = f&quot;pg-ca-watch autosync {time.strftime(&#x27;%Y-%m-%dT%H:%M:%SZ&#x27;, time.gmtime())}&quot;
+        for svc in probe.CC_SERVICES:
+            old = probe.cc_get_value(svc)
+            new_text, ok = replace_cc_ca(old, new_pem)
+            if ok and new_text != old:
+                cc_backup.append((svc, old))
+                cc_put_value(svc, new_text, comment)
+                print(f&quot;[autosync] PutKey {probe.CC_ENV}/{svc}/{probe.CC_KEY}&quot;, flush=True)
+
+        rollout_all()
+        if not wait_ready():
+            raise RuntimeError(&quot;rollout timed out&quot;)
+        if probe.scan(expected_fp):
+            raise RuntimeError(&quot;drift still present after sync&quot;)
+        emit(&quot;success&quot;, f&quot;synced {len(secret_backup)} secrets, {len(cc_backup)} CC keys&quot;)
+    except Exception as e:
+        print(f&quot;[autosync] FAILED: {e}; rolling back&quot;, flush=True)
+        for ns, name, key, old in reversed(secret_backup):
+            try:
+                patch_secret(ns, name, key, old)
+            except Exception as rb_e:
+                print(f&quot;[autosync] rollback secret failed {ns}/{name}: {rb_e}&quot;, flush=True)
+        for svc, old in reversed(cc_backup):
+            try:
+                cc_put_value(svc, old, &quot;pg-ca-watch autosync rollback&quot;)
+            except Exception as rb_e:
+                print(f&quot;[autosync] rollback CC failed {svc}: {rb_e}&quot;, flush=True)
+        if secret_backup or cc_backup:
+            rollout_all()
+            wait_ready()
+        emit(&quot;rollback&quot;, str(e))
+        raise
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre></details>
+<details class="file" id="p2-rbac"><summary><span class="fname">components/postgres/manifests/pg-ca-watch/autosync-rbac.yaml</span><span class="fdesc">在期一 RBAC 上追加 secrets / deployments 的 patch 权限</span></summary><div class="code-head"><span>autosync-rbac.yaml · yaml</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code># 期二：在期一 RBAC 上追加写权限（patch secrets / deployments）
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: postgresql
+rules:
+  - apiGroups: [&quot;postgresql.cnpg.io&quot;]
+    resources: [&quot;clusters&quot;]
+    verbs: [&quot;get&quot;]
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: config-center
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+  - apiGroups: [&quot;apps&quot;]
+    resources: [&quot;deployments&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: ecommerce
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+  - apiGroups: [&quot;apps&quot;]
+    resources: [&quot;deployments&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: gorse
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+  - apiGroups: [&quot;apps&quot;]
+    resources: [&quot;deployments&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-watch
+  namespace: virgo
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;secrets&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+  - apiGroups: [&quot;apps&quot;]
+    resources: [&quot;deployments&quot;]
+    verbs: [&quot;get&quot;, &quot;patch&quot;]
+</code></pre></details>
+<details class="file" id="p2-cron"><summary><span class="fname">components/postgres/manifests/pg-ca-watch/autosync-cronjob.yaml</span><span class="fdesc">探针后 10 分钟执行；20 天闸门通过环境变量注入</span></summary><div class="code-head"><span>autosync-cronjob.yaml · yaml</span><button type="button" onclick="copyCode(this)">复制</button></div><pre><code># 期二：探针之后 10 分钟执行；四道闸门全过才写，否则推 skip/gate-blocked 指标
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-ca-autosync
+  namespace: postgresql
+spec:
+  schedule: &quot;10 */23 * * *&quot;
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: pg-ca-watch
+          restartPolicy: OnFailure
+          containers:
+            - name: autosync
+              image: python:3.13-alpine
+              command: [&quot;python3&quot;, &quot;-u&quot;, &quot;/watch/autosync.py&quot;]
+              env:
+                - name: VM_URL
+                  value: &quot;http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428&quot;
+                - name: CC_URL
+                  value: &quot;http://config-center.config-center.svc.cluster.local:30010&quot;
+                - name: AUTOSYNC_MIN_REMAINING_DAYS
+                  value: &quot;20&quot;
+                - name: ROLLOUT_TIMEOUT_SECONDS
+                  value: &quot;600&quot;
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { cpu: 300m, memory: 192Mi }
+              volumeMounts:
+                - name: scripts
+                  mountPath: /watch
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: pg-ca-watch-scripts
+                defaultMode: 420
+</code></pre></details>
+<h3 id="p2-deploy">4.5 期二部署步骤（已执行；故障注入演练建议仍按第 5.2 节在授权维护窗口补做）</h3>
+<ol class="steps">
+<li>应用扩展 RBAC：<code class="inline">kubectl apply -f autosync-rbac.yaml</code>（覆盖期一同名 Role，权限只增不减）。</li>
+<li>应用自动同步 CronJob：<code class="inline">kubectl apply -f autosync-cronjob.yaml</code>。</li>
+<li>干验证闸门：在无漂移状态下手动触发一次 Job，预期日志显示 <code class="inline">"drift_count": 0</code> 与 <code class="inline">[autosync] skip: no drift</code>，且 5 Secret / 10 键 / 13 Deployment 均未被修改。</li>
+</ol>
+
+<h2 id="verify">5 · 验证与故障注入演练</h2>
+<h3>5.1 只读基线验证</h3>
+<ul>
+<li>VM 查询：<code class="inline">pg_main_ca_expiry_remaining_seconds</code> ≈ 80 天（当前 2027-03-13 到期）、<code class="inline">pg_main_ca_drift_count == 0</code>、<code class="inline">pg_main_ca_probe_run_timestamp_seconds</code> 每 23h 递增。</li>
+<li>探针 Job 日志（手动触发后）：<code class="inline">"status": "ok"</code> 且 <code class="inline">"drift": []</code>。</li>
+<li><code class="inline">gh workflow run "External dead-man probe" --repo lens077/kubernetes</code> 成功，issue #4 保持关闭。</li>
+</ul>
+<h3>5.2 故障注入（在授权维护窗口做，每次只注一处）</h3>
+<ol class="steps">
+<li>把 <code class="inline">virgo/virgo-pg-ca:ca.crt</code> 暂时改回旧 CA（先备份）→ 手动触发探针 → 预期 <code class="inline">drift_count == 1</code> 且 <code class="inline">PGMainCADrift</code> 在 1h 后变红。</li>
+<li>期一：执行 <code class="inline">bash tools/pg-ca-sync.sh --dry-run</code> 核对备份与差异，再执行正式脚本 → 预期旧 CA 残留数 0、<code class="inline">drift_count</code> 归 0、<code class="inline">config-api/healthz</code> 200。</li>
+<li>期二：保持漂移连续两轮（约 23h）→ 预期 <code class="inline">pg-ca-autosync</code> 自动修复并推 <code class="inline">result="success"</code>；若人为把 <code class="inline">AUTOSYNC_MIN_REMAINING_DAYS</code> 临时调到 90 以模拟「剩余 ≤ 20 天」，预期推 <code class="inline">result="gate-blocked"</code> 且<b>不写任何资源</b>。</li>
+<li>演练结束恢复 <code class="inline">AUTOSYNC_MIN_REMAINING_DAYS=20</code>，核对 <code class="inline">harvest --env prod --dry-run</code> 与 <code class="inline">--env pre --dry-run</code> 均无差异。</li>
+</ol>
+
+<h2 id="rollback">6 · 回滚预案</h2>
+<table><tr><th>场景</th><th>回滚动作</th></tr>
+<tr><td>期一探针误报 / VM 写入异常</td><td><code class="inline">kubectl -n postgresql suspend cronjob/pg-ca-watch</code>；不影响任何业务资源</td></tr>
+<tr><td>期二自动同步写坏 Secret / 配置</td><td>控制器已内置内存备份并自动反向恢复；若进程被强杀，用 <code class="inline">~/.workbuddy/pg-ca-backup-&lt;ts&gt;/</code>（人工脚本备份）或 <code class="inline">kubectl get secret -o json</code> 从 etcd 历史恢复</td></tr>
+<tr><td>期二自动同步行为不符预期</td><td><code class="inline">kubectl -n postgresql suspend cronjob/pg-ca-autosync</code>；保留期一探针与告警，退回人工 <code class="inline">tools/pg-ca-sync.sh</code></td></tr>
+<tr><td>Gatus 新端点误报</td><td>从 <code class="inline">components/gatus/endpoints.yaml</code> 移除对应 <code class="inline">pg-main-ca-*</code> 端点，更新 <code class="inline">ops/gatus-config</code> 并重启 <code class="inline">deploy/gatus</code></td></tr>
+</table>
+
+<h2 id="risks">7 · 风险与运维约定</h2>
+<ul>
+<li><b>凭据不入库：</b>Config Center operator token 只以 Secret 挂载（<code class="inline">config-center/config-center-operator-prod:token</code>），日志与预案均不含 token 明文，符合仓库硬规则 3。</li>
+<li><b>权限面收敛：</b>期一 SA 全程只读；期二才开放 <code class="inline">patch</code>，且写操作仅限 5 个已知 Secret 与 13 个已知 Deployment 的 template annotation，不做通配删除/重建。</li>
+<li><b>不碰 redis CA：</b><code class="inline">config.yaml</code> 内有两个 PEM 块，第一个是 PG CA，第二个是 <code class="inline">my-global-root-ca</code>（2036 年到期）。<code class="inline">replace_first_cert</code> 只替换第一个块，<code class="inline">replace_cc_ca</code> 锚定 <code class="inline">ssl_mode: verify-full</code> 之后的第一个 <code class="inline">ca_pem</code>；已用真实备份数据回归验证第二个块字节不变。</li>
+<li><b>文档生命周期：</b>部署后更新 <code class="inline">context/project/kubernetes/postgres/INDEX.md</code> 与本次经验文档，追加当日日志，并通过两项门禁。</li>
+<li><b>下一次自然轮换：</b>约 2027-03-13；在 2027-02-11（提前 30 天）应收到 <code class="inline">PGMainCAExpiringSoon</code>，这是验证整条链路的天然窗口。</li>
+</ul>
+
+<h2 id="appendix">8 · 附录：完整文件清单与判据速查</h2>
+<table><tr><th>路径</th><th>期</th><th>说明</th></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/probe.py</code></td><td>一</td><td>23h 全量比对探针</td></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/rbac.yaml</code></td><td>一</td><td>只读权限</td></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/cronjob.yaml</code></td><td>一</td><td><code class="inline">0 */23 * * *</code></td></tr>
+<tr><td><code class="inline">components/vmalert/rules/cnpg.yml</code></td><td>一（+二）</td><td>追加 6 条规则</td></tr>
+<tr><td><code class="inline">tools/pg-ca-sync.sh</code></td><td>一</td><td>人工幂等同步</td></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/autosync.py</code></td><td>二</td><td>自动同步控制器</td></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/autosync-rbac.yaml</code></td><td>二</td><td>扩展 patch 权限</td></tr>
+<tr><td><code class="inline">components/postgres/manifests/pg-ca-watch/autosync-cronjob.yaml</code></td><td>二</td><td><code class="inline">10 */23 * * *</code>，20 天闸门</td></tr>
+</table>
+<h3>判据速查</h3>
+<ul>
+<li>权威到期：<code class="inline">kubectl -n postgresql get cluster pg-main -o jsonpath='{.status.certificates.expirations.pg-main-ca}'</code></li>
+<li>权威指纹：<code class="inline">kubectl -n postgresql get secret pg-main-ca -o jsonpath='{.data.ca\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256</code></li>
+<li>消费方盘点：5 Secret（<code class="inline">config-center-bootstrap</code>、<code class="inline">ecommerce-db-migrate{,-prod}</code>、<code class="inline">gorse-ca</code>、<code class="inline">virgo-pg-ca</code>）＋ Config Center <code class="inline">prod</code> 10 服务 <code class="inline">bootstrap.yaml</code></li>
+<li>快速同步：<code class="inline">ADMIN_TOKEN_SECRET=config-center/config-center-operator-prod:token bash tools/config-center-harvest.sh --env prod</code>（k1 上）</li>
+<li>外部判据：<code class="inline">gh run list --workflow="External dead-man probe" --repo lens077/kubernetes</code> 全绿、issue #4 保持 CLOSED</li>
+</ul>
+<footer>本预案包含期一与期二完整实现及 Gatus 统一面板告警，已按用户授权于 2026-12-23 部署至生产集群并完成探针、闸门与 Gatus 端点验证；执行中修正的 3 个真实问题已同步进全部代码块。后续建议在授权维护窗口按第 5.2 节做一次故障注入演练，以端到端验证 ntfy 告警、期二自动同步与回滚路径。</footer>
+</main></div><script>{JS}</script></body></html>

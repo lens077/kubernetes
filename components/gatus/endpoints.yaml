@@ -109,6 +109,43 @@ endpoints:
     client: {timeout: 10s}
     conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
     alerts: [{type: custom, failure-threshold: 6, success-threshold: 4}]
+  # 2026-12-23: CNPG pg-main CA 90 天自动轮换的面板与统一告警（Gatus 直查 VM，不依赖 AM 链路）。
+  # 阈值判断写在 PromQL 里，Gatus 只需判 len(result) > 0；与 postgresql/pg-ca-watch CronJob
+  # 的 4 条指标一一对应，通知走 Gatus 自己的 custom alerting 直推 ntfy。
+  - name: pg-main-ca-expiry
+    group: observability-pipeline
+    # 提前 30 天预警：剩余 < 2592000s 时 result 为空 → Gatus 变红并发 ntfy
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=last_over_time%28pg_main_ca_expiry_remaining_seconds%7Bcluster%3D%22pg-main%22%7D%5B48h%5D%29%20%3E%202592000"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: pg-main-ca-drift
+    group: observability-pipeline
+    # 轮换后立刻响：5 Secret + Config Center prod 10 服务仍有旧 CA 时 result 为空
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=last_over_time%28pg_main_ca_drift_count%7Bcluster%3D%22pg-main%22%7D%5B48h%5D%29%20%3D%3D%200"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: pg-main-ca-probe
+    group: observability-pipeline
+    # 死人开关：探针心跳每 23h 全量比对、每次触发都推，26h 无心跳即 result 为空
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=%28time%28%29%20-%20last_over_time%28pg_main_ca_probe_run_timestamp_seconds%7Bcluster%3D%22pg-main%22%7D%5B26h%5D%29%20%3C%2093600%29"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: pg-main-ca-autosync
+    group: observability-pipeline
+    # 期二自动同步失败/闸门拦截/回滚时 result 为空；无失败记录时 absent() 返回 1（绿）
+    # 2026-12-23 演练教训：旧式 (max_over_time(...) or vector(0)) == 0 因标签集不同，
+    # or 会同时保留 vector(0)，导致条件恒非空、永远绿；改用 absent() 语义才正确。
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=absent%28max_over_time%28pg_main_ca_autosync_total%7Bcluster%3D%22pg-main%22,result%3D~%22failed%7Crollback%7Cgate-blocked%22%7D%5B48h%5D%29%29"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
   # ---------- cdc (PG → Debezium → Kafka → ES, 全在集群内; 替代原 node3 cdc-connect-exporter 的 task 级告警) ----------
   # connector 级 RUNNING 而 task 级 FAILED 是这条链三次事故的共同形态, 所以两级都看。
   # Connect REST 默认被 Strimzi NetworkPolicy 封住, 由 components/kafka/cdc/connect-rest-netpol.yaml 放行 ops。

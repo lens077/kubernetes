@@ -1,5 +1,13 @@
 # TODO
 
+## 2026-12-23 · 修复 GitHub dead-man probe 失败 + CNPG CA 轮换监控与自动同步（已完成）
+
+- [x] **修复 `External dead-man probe` 连续 10 次失败**：12-20 14:09Z 起仅 `config-api.apikv.com/healthz` 返回 503（issue #4），根因是 CNPG `pg-main` CA 于 12-13 自动轮换、旧 CA 12-20 13:13:42Z 过期，而 5 个 Secret 与 Config Center `prod` 环境 10 服务 `bootstrap.yaml` 硬编码旧 CA → `config-center` / `gorse-master` / `virgo-auth` / 10 个 ecommerce 服务 TLS 失败与连锁崩溃。修复：备份 5 Secret → 换为 `pg-main-ca/ca.crt` → 重启直接消费方 → k1 上以 `config-center-operator-prod:token` 跑 `harvest.sh --env prod` 刷新 10 服务并滚动。验收：旧 CA 扫描 0、全部 Pod Running、5 端点预期码、`gh workflow run` 的 run `51218516411` success、issue #4 自动关闭。
+- [x] **期一探针与期二自动同步落地**：`components/postgres/manifests/pg-ca-watch/`（probe.py、autosync.py、RBAC、`0 */23 * * *` 探针 + `10 */23 * * *` 自动同步，22h 门闩保证实际 23h 全量比对）与 `tools/pg-ca-sync.sh`。探针读 CNPG 权威到期与 15 处消费方指纹，推 4 条指标到 VM；期二四闸门（漂移、连续 2 轮跨度 ≥20h、**新 CA 剩余 > 20 天**、CNPG 健康），带内存备份与失败回滚。验收：手动探针 `drift_count: 0, remaining_days: 80.5`；`pg-ca-autosync-manual` `skip: no drift`；22h 门闩恢复 79200。
+- [x] **Gatus 统一面板与告警**：`components/gatus/endpoints.yaml` 的 `observability-pipeline` 组新增 4 条直查 VM 的自定义 HTTP 端点（`pg-main-ca-expiry/drift/probe/autosync`，阈值写进 PromQL，6h 间隔、1/1 threshold），由 Gatus `custom alerting` 直推 ntfy；撤回 vmalert 重叠 6 条 `PGMainCA*` 规则避免双发。验收：4 条新端点全绿、vmalert `PGMainCA*` 为 0。
+- [x] **端到端故障注入演练（旧 CA / 正确 CA / 自动同步 / 20 天闸门 / 业务侧）**：实测探针 `drift_count=1` → Gatus TRIGGERED、恢复 CA → RESOLVED、期二自动修复、闸门 `gate-blocked` 不写资源、`virgo-auth` 复现 `x509: certificate signed by unknown authority` 并随 CA 恢复。演练暴露并修复 2 个模式性 bug：① `replace_first_cert` 在首块已正确时误覆盖 redis CA，改为严格只处理首块；② Gatus `absent(max_over_time(...))` 取代恒绿的 `(max_over_time(...) or vector(0)) == 0`。演练样本已清理、全绿。完整实现与证据见 `PG-CA-ROTATION-REMEDIATION-PLAN-2026-12-23.html`，经验沉淀见 `context/project/kubernetes/postgres/experience/cnpg-ca-rotation-stale-ca.md`。
+- [ ] 待确认：Gatus 直推 ntfy 的 TRIGGERED/RESOLVED 已由 Gatus 日志确认发出，但 ntfy 主题禁止 publisher token 读历史，客户端实际到达待用户在 ntfy App 确认。
+
 ## 2026-12-14 · 控制面早期预警（P3 已完成）+ P2 HA 评估（待决策）
 
 - [x] P3 早期预警规则上线：`components/vmalert/rules/control-plane-early-warning.yml` 新增 5 条（节点内存已用 >0.90/5m、kube-system 容器 15m 内重启增长/3m、apiserver 5xx 比例 >2%/5m、apiserver 504 比例 >1%/5m、etcd WAL fsync p99 >100ms/5m）。用户给的 `node_memory_MemAvailable_*` / `kube_pod_container_status_restarts_total` 在本集群不存在，已实测翻译成 OTel 口径 `host:memory_used_ratio` / `k8s_container_restarts`；5 条表达式先经 VM 实时查询验证语法与基线静默，再由 ConfigMap + vmalert 滚动重启生效。验收：`/api/v1/rules` 见 `control-plane-early-warning` 组 5/5 inactive、全局仅 Watchdog firing。备份 `/tmp/vmalert-rules-backup-20261214.yaml`。

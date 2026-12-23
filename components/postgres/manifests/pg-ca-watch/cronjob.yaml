@@ -1,0 +1,41 @@
+# 期一：每 23h 一次全量比对（00:00 / 23:00 UTC 触发，脚本 22h 门闩保证实际 23h 一轮）
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-ca-watch
+  namespace: postgresql
+spec:
+  schedule: "0 */23 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: pg-ca-watch
+          restartPolicy: OnFailure
+          containers:
+            - name: probe
+              image: python:3.13-alpine
+              command: ["python3", "-u", "/watch/probe.py"]
+              env:
+                - name: VM_URL
+                  value: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428"
+                - name: CC_URL
+                  value: "http://config-center.config-center.svc.cluster.local:30010"
+                - name: FULL_CHECK_GATE_SECONDS
+                  value: "79200"
+              resources:
+                requests: { cpu: 10m, memory: 48Mi }
+                limits: { cpu: 200m, memory: 128Mi }
+              volumeMounts:
+                - name: scripts
+                  mountPath: /watch
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: pg-ca-watch-scripts
+                defaultMode: 420

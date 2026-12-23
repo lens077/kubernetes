@@ -190,3 +190,9 @@
 当前 vmalert 规则文件 17 个、19 组、119 条（104 alerting + 15 recording）：`control-plane`、`control-plane-process`、`control-plane-early-warning`、`control-tower-app`、`ecommerce-app`、`middleware-{dragonfly,minio,elasticsearch}` 等；实测 5 条新增规则全 inactive、全局仅 Watchdog firing（2026-12-14 `/api/v1/rules`）。
 
 **2026-11-25 config-service 告警拆分**：`ecommerce-app.yml` 原有两条基于 `rpc_server_*` 的错误率/unknown 规则对 10 个 ecommerce 服务是死规则（实测这些服务只有 `http_server_*`，无 RPC 序列；RPC 序列只在 config-service 上）。本次把错误率改为 HTTP 5xx 口径（`EcommerceHTTPErrorRateHigh`），删除 RPC 特有的 unknown 占比规则，`EcommerceRPCMetricsMissing` 去掉死 RPC 分支并改名 `EcommerceAppMetricsMissing`；config-service 的 RPC 告警移到新组 `control-tower-app`（`ConfigServiceErrorRateHigh` + `ConfigServiceRPCMetricsMissing`），真相源在 control-tower 仓 `docs/operations/alerts/control-tower-app.yml`，本仓 `rules/control-tower-app.yml` 为同内容副本，改一边必须改另一边。6 条规则实测 `health=ok/inactive`。
+
+## 2026-12-23 后续增补（不改写上文历史基线）
+
+- **缺口 1「无独立外部 dead-man」已闭合**：`.github/workflows/deadman.yml`（`External dead-man probe`，每 30 分钟从 GitHub 网络探 5 个公网端点，失败开 issue、恢复自动关）。12-20 因 CNPG CA 轮换暴露过一次真实故障（issue #4，10 次失败），12-23 修复后 run `51218516411` success。
+- **缺口 6「证书有效期只靠 `[CERTIFICATE_EXPIRATION]`」已闭合**：新增 23h 探针 `postgresql/pg-ca-watch`（读 CNPG 权威到期 + 15 处消费方指纹）与 20 天闸门的期二自动同步 `pg-ca-autosync`；Gatus `observability-pipeline` 组增 4 条直查 VM 的 `pg-main-ca-{expiry,drift,probe,autosync}` 端点，统一由 Gatus 直推 ntfy（当前 37 个 `name:` 端点，全绿）。vmalert 规则数仍为 17 文件 / 19 组 / 119 条（曾临时追加 6 条 `PGMainCA*` 规则，演练后按「Gatus 统一发告警」全部撤回，避免双发）。
+- 端到端故障注入演练（旧 CA / 正确 CA / 自动同步 / 20 天闸门 / 业务侧 `x509`）与 5 个真实问题修正记录见 `PG-CA-ROTATION-REMEDIATION-PLAN-2026-12-23.html` 与 `context/project/kubernetes/postgres/experience/cnpg-ca-rotation-stale-ca.md`。

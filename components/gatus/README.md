@@ -27,7 +27,7 @@ VictoriaLogs/VictoriaTraces 新鲜度仍是待补缺口；Alertmanager `Watchdog
 | 单文件配置 | `config.yaml`（全局）+ `endpoints.yaml`（端点） | 端点清单会频繁改，和全局配置分开 diff |
 | 告警渠道必配 | ntfy 未配置时 install.sh 删掉 `alerting` 段和端点的 `alerts` 行 | 空 url 过不了 gatus 校验；先能看面板，凭据后补 |
 | 探测公网只看 200 | 保留 node3 清单里的特例（`config-center-api` 401、`vault` 307） | 这些状态码就是「健康」的定义 |
-| 只探进程存活 | 加 `observability-pipeline` 组，当前先查 VictoriaMetrics 的集群状态指标新鲜度 | Pod Ready 不等于数据正在流动；VictoriaLogs、VictoriaTraces 仍待补齐；Watchdog API 已覆盖评估到 AM |
+| 只探进程存活 | 加 `observability-pipeline` 组，查 VictoriaMetrics 的集群状态指标新鲜度；2026-12-23 再增 4 条直查 VM 的 `pg-main-ca-*` 端点（到期/漂移/探针心跳/自动同步），由 Gatus 统一发 ntfy | Pod Ready 不等于数据正在流动，公网 TLS 证书探针也看不到集群内部 CA；CNPG CA 90 天自动轮换后消费方会静默持旧 CA 直到过期。阈值写进 PromQL，Gatus 只判 `len([BODY].data.result) > 0` |
 | root 运行 | 非 root、只读根、`tmpfs /tmp`、内存 192Mi | 与 node3 的 compose 加固一致 |
 
 ## 4. 暴露方式
@@ -49,3 +49,5 @@ curl -s https://status.${CLUSTER_DOMAIN}/api/v1/endpoints/statuses | jq '.[] | {
   `kubernetes.pod_namespace`、`object.kind`）；名字随采集端配置变化会导致假红——红了先在 vmui 核对名字。
 - 公网端点从集群内探测走的是节点出口；newt 是出站隧道，探到的是 Pangolin 的公网面，不是集群内路径。
 - sqlite 在 PVC 上：`strategy: Recreate`，不要改成多副本。
+- **PromQL `or vector(0)` 恒非空陷阱（2026-12-23 演练暴露）**：写「无异常记录」时不要用 `(max_over_time(...) or vector(0)) == 0`——`or` 两侧标签集不同会同时保留 `vector(0)`，使 `len(result) > 0` 恒真、探针永远绿；应使用 `absent(max_over_time(...))`。
+- **VM 写入可见延迟**：探针 `/api/v1/import/prometheus` 返回 204 后，约 30–60 秒才在 `/api/v1/query` 可见；演练注入后别立刻判「指标没写进去」。VM 的 `delete_series` 只支持整条 series 删除，不支持按 `start/end` 时间范围删（400）。
