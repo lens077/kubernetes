@@ -10,6 +10,12 @@
 
 - [x] **根治 bouncer fail-static（12:40 补）**：6 台 bouncer 改 `nftables.*.set-only: true`（官方支持，只维护 set 内容），`components/crowdsec-reconcile/` 新增 `crowdsec-nft-rules.nft` + `crowdsec-nft-rules.service` 托管 `table ip crowdsec` / `ip6 crowdsec6` 的链与规则，在 `crowdsec-chain-input` / `crowdsec-chain-forward` 的 drop 之前插 `ip saddr 106.55.46.23 counter accept`；`reconcile.py` 新增 `edge_allow_present` 指标与缺失自动重建。踩坑：同 hook 独立高优先级 base chain 的 `accept` 不短路后序 drop、managed 模式 bouncer 退出删整表（切换须先 stop 等退出再 `nft -f`）、set-only 的 set 名无 origin 后缀、named counter 需声明。验收：6 台 `set-only=2/2 allow=1 rc=0`，k1/node3 注入边缘 IP 后 `ok=0 blocked=1` 仍告警但 TCP 443 到边缘保持连通，VM `crowdsec_reconcile_edge_allow_present` 6 条全 1。
 
+## 2026-12-23 · Grafana ops-portal 值班指标缺失补全（已完成）
+
+- [x] **恢复云主机 OTLP 采集**：`opentelemetry/otlp-public-auth` 于 11-25 09:05 轮换后 node1–node6 仍持旧 token，`https://otlp-dev.apikv.com/v1/*` 持续 401，云主机指标自 11-25 09:08 全断（otelcol 进程仍 active）。从集群 Secret 同步新 token 并逐台重启（备份 `.bak-20261223`）；恢复 node1 退役后停用的 otelcol。验收：`host:signal_present` 云主机 4×7 全为 1，`HostMetricsPipelineMissing` 消除。
+- [x] **node7 纳入值班主机清单与记录规则**：`hosts/observability/hosts.json` 补 node7(cloud/tencent/disk_alert_owner=vmalert)，`make host-metrics-generate` 重生成 `inventory.generated.json` + `components/vmalert/rules/host-recording.yml`，部署 otelcol-contrib 0.158.0（SHA256 与固定 digest 一致）并 apply 规则到 `vmalert-rules`。验收：`verify-host-metrics.py` PASS 10 台主机×4 信号 + 15 条记录规则 raw/record parity；ops-portal 10 个面板全部返回 10 条 series（网络 20 条）。
+- [x] **node1 磁盘告警空档修复**：node1 根分区 91%（34/40G）但 watchdog.timer 随退役停用，`disk_alert_owner` 改 `vmalert`；同步 `test_host_recording.py` 并删除 VM 中旧标签 `host:expected_info` 序列。验收：`make host-metrics-check` 4/4、`verify-context.sh` 15/15、`harness canary` 21 探针全过。经验见 `context/project/kubernetes/observability/experience/otlp-public-token-rotation.md`。
+
 ## 2026-12-23 · 修复 GitHub dead-man probe 失败 + CNPG CA 轮换监控与自动同步（已完成）
 
 - [x] **修复 `External dead-man probe` 连续 10 次失败**：12-20 14:09Z 起仅 `config-api.apikv.com/healthz` 返回 503（issue #4），根因是 CNPG `pg-main` CA 于 12-13 自动轮换、旧 CA 12-20 13:13:42Z 过期，而 5 个 Secret 与 Config Center `prod` 环境 10 服务 `bootstrap.yaml` 硬编码旧 CA → `config-center` / `gorse-master` / `virgo-auth` / 10 个 ecommerce 服务 TLS 失败与连锁崩溃。修复：备份 5 Secret → 换为 `pg-main-ca/ca.crt` → 重启直接消费方 → k1 上以 `config-center-operator-prod:token` 跑 `harvest.sh --env prod` 刷新 10 服务并滚动。验收：旧 CA 扫描 0、全部 Pod Running、5 端点预期码、`gh workflow run` 的 run `51218516411` success、issue #4 自动关闭。

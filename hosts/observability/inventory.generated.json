@@ -6,7 +6,7 @@
           "node1": {
             "host_label": "node1",
             "cloud_provider": "tencent",
-            "host_watchdog": true
+            "host_watchdog": false
           },
           "node2": {
             "host_label": "node2",
@@ -30,6 +30,11 @@
           },
           "node6": {
             "host_label": "node6",
+            "cloud_provider": "tencent",
+            "host_watchdog": false
+          },
+          "node7": {
+            "host_label": "node7",
             "cloud_provider": "tencent",
             "host_watchdog": false
           }
