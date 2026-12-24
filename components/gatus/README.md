@@ -28,6 +28,7 @@ VictoriaLogs/VictoriaTraces 新鲜度仍是待补缺口；Alertmanager `Watchdog
 | 告警渠道必配 | ntfy 未配置时 install.sh 删掉 `alerting` 段和端点的 `alerts` 行 | 空 url 过不了 gatus 校验；先能看面板，凭据后补 |
 | 探测公网只看 200 | 保留 node3 清单里的特例（`config-center-api` 401、`vault` 307） | 这些状态码就是「健康」的定义 |
 | 只探进程存活 | 加 `observability-pipeline` 组，查 VictoriaMetrics 的集群状态指标新鲜度；2026-12-23 再增 4 条直查 VM 的 `pg-main-ca-*` 端点（到期/漂移/探针心跳/自动同步），由 Gatus 统一发 ntfy | Pod Ready 不等于数据正在流动，公网 TLS 证书探针也看不到集群内部 CA；CNPG CA 90 天自动轮换后消费方会静默持旧 CA 直到过期。阈值写进 PromQL，Gatus 只判 `len([BODY].data.result) > 0` |
+| 只探本机/集群内 | 2026-12-24 增 4 条 `crowdsec-*` 端点（`crowdsec-nft-reconcile` / `crowdsec-edge-not-blocked` / `crowdsec-autofix-review` / `crowdsec-reconcile-heartbeat`），查六台客户端 CrowdSec 主机回传的对账指标（`service_name="crowdsec-reconcile"`） | 客户端的 `table ip crowdsec` 会残留过期决策的 nft 元素，2026-12-23 正是它封掉了边缘 IP `106.55.46.23`、六台全断。对账在主机侧（`components/crowdsec-reconcile/`），指标经 OTLP 回传，Gatus 只负责「红了叫人」；心跳端点查 10h 内 6 台都上报（timer 3h 一轮，容忍漏跑一次） |
 | root 运行 | 非 root、只读根、`tmpfs /tmp`、内存 192Mi | 与 node3 的 compose 加固一致 |
 
 ## 4. 暴露方式

@@ -146,6 +146,43 @@ endpoints:
     client: {timeout: 10s}
     conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
     alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  # 2026-12-24: CrowdSec 客户端 nft 残留封禁对账（6 台：k1/k2/k3/node1/node2/node3，主机 systemd timer 每 3h）。
+  # 指标由 components/crowdsec-reconcile/reconcile.py 经 OTLP 推入 VM（service_name="crowdsec-reconcile"，
+  # resource 带 host_name）。2026-12-23 事故：LAPI 决策已删、nft 元素仍在，6 台把边缘 IP 106.55.46.23 drop 掉。
+  # 四条各管一类：reconcile=整体结论+6 台覆盖，edge=边缘 IP 被挡/被 LAPI 判 ban，
+  # autofix=自愈发生过要人看，heartbeat=死人开关（timer 停了/脚本挂了）。
+  - name: crowdsec-nft-reconcile
+    group: observability-pipeline
+    # timer 每 3h 一轮，窗口取 5h 容纳抖动；min==1 且 count>=6：既查「有不通过」也查「少于 6 台」
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=min%28last_over_time%28crowdsec_reconcile_ok%7Bservice_name%3D%22crowdsec-reconcile%22%7D%5B5h%5D%29%29%20%3D%3D%201%20and%20count%28last_over_time%28crowdsec_reconcile_ok%7Bservice_name%3D%22crowdsec-reconcile%22%7D%5B5h%5D%29%29%20%3E%3D%206"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: crowdsec-edge-not-blocked
+    group: observability-pipeline
+    # 边缘 IP 在 nft 里被封（blocked>0）或 LAPI 又判了它（edge_in_lapi=1）→ result 为空；全 0 时 absent()==1
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=absent%28last_over_time%28crowdsec_reconcile_blocked_edge_elements%7Bservice_name%3D%22crowdsec-reconcile%22%7D%5B5h%5D%29%20%3E%200%20or%20last_over_time%28crowdsec_reconcile_edge_ip_in_lapi%7Bservice_name%3D%22crowdsec-reconcile%22%7D%5B5h%5D%29%20%3E%200%29"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: crowdsec-autofix-review
+    group: observability-pipeline
+    # 自动删过元素就必须有人看一眼根因（6h 内有 autofix>0 → result 为空）；没触发过时 absent()==1
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=absent%28max_over_time%28crowdsec_reconcile_autofix_elements%7Bservice_name%3D%22crowdsec-reconcile%22%7D%5B6h%5D%29%20%3E%200%29"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
+  - name: crowdsec-reconcile-heartbeat
+    group: observability-pipeline
+    # 死人开关：timer 停了/脚本跑挂不会有 ok 指标更新；要求 10h 内 6 台都有心跳，否则 result 为空
+    url: "http://vm-single-victoria-metrics-single-server.victoriametrics.svc.cluster.local:8428/api/v1/query?query=count%28time%28%29%20-%20last_over_time%28crowdsec_reconcile_run_timestamp_seconds%7Bservice_name%3D%22crowdsec-reconcile%22%7D%5B10h%5D%29%20%3C%2028800%29%20%3E%3D%206"
+    interval: 6h
+    client: {timeout: 10s}
+    conditions: ["[STATUS] == 200", "[BODY].status == success", "len([BODY].data.result) > 0"]
+    alerts: [{type: custom, failure-threshold: 1, success-threshold: 1}]
   # ---------- cdc (PG → Debezium → Kafka → ES, 全在集群内; 替代原 node3 cdc-connect-exporter 的 task 级告警) ----------
   # connector 级 RUNNING 而 task 级 FAILED 是这条链三次事故的共同形态, 所以两级都看。
   # Connect REST 默认被 Strimzi NetworkPolicy 封住, 由 components/kafka/cdc/connect-rest-netpol.yaml 放行 ops。

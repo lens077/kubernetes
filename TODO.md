@@ -1,5 +1,13 @@
 # TODO
 
+## 2026-12-24 · CrowdSec 残留 nft 封禁定时对账 + Gatus 监控（已完成）
+
+- [x] **六台客户端对账组件**：`components/crowdsec-reconcile/`（`reconcile.py` + `install.sh` + config + systemd service/timer + README）。主机侧 timer `OnCalendar=*-*-* 0/3:00:00`（每 3h，`RandomizedDelaySec=300`、`Persistent=true`）跑一次，对账 `nft -j list table ip/ip6 crowdsec` 的元素 ↔ LAPI `GET /v1/decisions/stream?startup=true`（gzip + 3 次重试、45s 超时），推 7 条 OTLP gauge 进 VM（`service_name="crowdsec-reconcile"`、`host_name`）。自愈闸门：`--auto-fix` 仅在 `blocked>0 且 edge_in_lapi==0` 时 `nft delete element`（LAPI 里仍有决策须先在 node7 `cscli decisions delete --ip 106.55.46.23`）。验收：6 台 timer `*-*-* 00/3:00:00` 一致、单次运行 `rc=0`、VM `crowdsec_reconcile_ok` 6 条全 1（`lapi_bans=14545`、`blocked=0`、`stale=0`）。
+- [x] **Gatus 4 条端点**（`observability-pipeline` 组、6h、1/1 threshold、异常直推 ntfy）：`crowdsec-nft-reconcile`（`min(last_over_time(ok[5h]))==1 and count>=6`）、`crowdsec-edge-not-blocked`（`absent(blocked>0 or edge_in_lapi>0)`）、`crowdsec-autofix-review`（`absent(max_over_time(autofix[6h])>0)`）、`crowdsec-reconcile-heartbeat`（`count(time()-last_over_time(run_ts[10h])<28800)>=6`）。验收：41 条端点全绿、无 failing。**未用 `or vector(0)==0`**（恒非空，12-23 演练教训）。
+- [x] **注入演练**：k1 注入 `106.55.46.23` → `ok=0 blocked=1`（同时 `lapi_reachable=0`，因为本机已把到 node7 的 stream 也封了）；service 走 `--auto-fix` → `autofix=1 ok=1 problems=[]`、nft 计数归 0；注入 `203.0.113.254` → `ok=0 stale=1` 不误删。测试残留 series 已从 VM 删（`delete_series` 走 POST）。**踩坑并修掉**：`OnCalendar=*:0/3` 实为每 3 分钟（首版六台跑了 3 分钟一轮）；自愈后强置 `ok=1` 且 `problems` 跨两次采集累积 → 输出 `ok=1` 与「LAPI stream 失败」并存；`autofix_total` 是单次值改名 `_autofix_elements`。
+- [x] **经验沉淀**：`context/project/kubernetes/edge/experience/crowdsec-stale-nft-ban-blocks-edge.md` 的「防复发」补 5 类坑 + 组件与端点说明、「证据」补 command/metric 条目；`edge/INDEX.md` 已收录。
+- [x] **门禁互斥修复**：决策「tasks/ 用状态头不放复选框」与 kit 的 SELFCHECK（只认 `- [x]`）互斥；按决策意图放宽 `harness/checks/85-selfcheck.sh` 的条目匹配为普通 `- ` 也可，补 `canary/run.sh` 的 `check_selfcheck_item_forms` 回归并修正恒绿的 `positives/SELFCHECK.sh`。验收：`verify-context.sh` 15/15、`harness canary` 21 探针全过。计划见 `tasks/2026-12-24-crowdsec-edge-ban-reconcile.md`。
+
 ## 2026-12-23 · 修复 GitHub dead-man probe 失败 + CNPG CA 轮换监控与自动同步（已完成）
 
 - [x] **修复 `External dead-man probe` 连续 10 次失败**：12-20 14:09Z 起仅 `config-api.apikv.com/healthz` 返回 503（issue #4），根因是 CNPG `pg-main` CA 于 12-13 自动轮换、旧 CA 12-20 13:13:42Z 过期，而 5 个 Secret 与 Config Center `prod` 环境 10 服务 `bootstrap.yaml` 硬编码旧 CA → `config-center` / `gorse-master` / `virgo-auth` / 10 个 ecommerce 服务 TLS 失败与连锁崩溃。修复：备份 5 Secret → 换为 `pg-main-ca/ca.crt` → 重启直接消费方 → k1 上以 `config-center-operator-prod:token` 跑 `harvest.sh --env prod` 刷新 10 服务并滚动。验收：旧 CA 扫描 0、全部 Pod Running、5 端点预期码、`gh workflow run` 的 run `51218516411` success、issue #4 自动关闭。

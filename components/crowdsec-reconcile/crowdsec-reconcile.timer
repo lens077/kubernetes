@@ -1,0 +1,13 @@
+[Unit]
+Description=每 3 小时跑一次 CrowdSec 客户端 nft ↔ LAPI 对账
+
+[Timer]
+# 坑：写成 `*:0/3` 是「每小时的第 0/3/6… 分钟」= 每 3 *分钟*（2026-12-24 首版踩过，6 台 3 分钟一轮）。
+# 小时级步进必须 `*-*-* 0/3:00:00`（systemd-analyze calendar 可校验，Normalized form 应为 00/3:00:00）。
+OnCalendar=*-*-* 0/3:00:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=crowdsec-reconcile.service
+
+[Install]
+WantedBy=timers.target

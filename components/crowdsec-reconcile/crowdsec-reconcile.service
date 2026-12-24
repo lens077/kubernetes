@@ -1,0 +1,14 @@
+[Unit]
+Description=CrowdSec nft 落地与中央 LAPI 对账（残留封禁检测 + 边缘自愈）
+Documentation=file:///usr/local/share/crowdsec-reconcile/README.md
+After=network-online.target crowdsec-firewall-bouncer.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/crowdsec-reconcile --config /etc/crowdsec-reconcile/config --auto-fix --json
+# 12s stale 复查 + 最多 3 次 45s LAPI 重试，留足余量
+TimeoutStartSec=600
+Nice=10
+# 不要 Restart：oneshot 失败由 timer 下一轮重试；失败本身已推成指标让 Gatus 报
+SyslogIdentifier=crowdsec-reconcile
