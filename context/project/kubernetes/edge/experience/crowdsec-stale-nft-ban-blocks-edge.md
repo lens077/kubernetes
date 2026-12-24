@@ -60,14 +60,24 @@ nc -z -w3 <边缘IP> 443 && echo OK
 
 ## 防复发
 
-- 边缘 IP 应当在这些客户端的 crowdsec/fail2ban 白名单里（源 IP 白名单放在 `/etc/crowdsec/parsers/s02-enrich/`，fail2ban 用 `ignoreip`），否则每次边缘被动探测/403 都可能再触发一次。
+- 边缘 IP 应当在这些客户端的 crowdsec/fail2ban 白名单里（源 IP 白名单放在 `/etc/crowdsec/parsers/s02-enrich/`，fail2ban 用 `ignoreip`），否则每次边缘被动探测/403 都可能再触发一次。node7 侧已有 `zz-self-ip-allowlist.yaml`；客户端侧则靠下面的 nft 硬保护，把「告警」和「断网」彻底分开。
 - 别用「`/etc/hosts` 指到内网 IP」来绕过：本次 node3 的 `pangolin.apikv.com` 本来就被 VPC 私有 DNS 解析到 `10.1.8.14`，hosts 覆盖是冗余的配置漂移，真正修好公网路径后必须撤掉并 `diff` 校验回原样。
 - **定时对账才是真正的护栏**（2026-12-24 补）：手工修一次不解决问题，残留元素会在下一次决策过期时重现。已落地
   `components/crowdsec-reconcile/`：六台主机（k1/k2/k3/node1/node2/node3）各跑 `crowdsec-reconcile.timer`（每 3h）
-  + `reconcile.py`，把「nft set ↔ LAPI `decisions/stream`」的对账结论推成 6 条 OTLP gauge 进 VictoriaMetrics
+  + `reconcile.py`，把「nft set ↔ LAPI `decisions/stream`」的对账结论推成 8 条 OTLP gauge 进 VictoriaMetrics
   （`service_name="crowdsec-reconcile"`，resource 带 `host_name`），由 Gatus 的 4 条端点
   （`crowdsec-nft-reconcile` / `crowdsec-edge-not-blocked` / `crowdsec-autofix-review` / `crowdsec-reconcile-heartbeat`，
   组 `observability-pipeline`，6h）查 VM 判红并直推 ntfy。
+- **硬保护根治 bouncer fail-static（2026-12-24 补）**：bouncer 拉不到 LAPI 时会保持旧规则（fail-static），
+  光靠 3h 对账仍有最长 3h 的断网窗口。已把 6 台 bouncer 切成官方 `nftables.*.set-only: true`
+  （只维护 set 内容），链与规则由 `components/crowdsec-reconcile/crowdsec-nft-rules.nft` 托管
+  （`crowdsec-nft-rules.service` 开机先于 bouncer 执行），在 `crowdsec-chain-input` /
+  `crowdsec-chain-forward` 的 drop 之前插入 `ip saddr 106.55.46.23 counter accept`。
+  实测边缘 IP 注入封禁集后 `ok=0 blocked=1` 仍告警，但 TCP 443 到边缘**依然连通**；
+  `crowdsec_reconcile_edge_allow_present` 为 1，`reconcile.py` 每次运行都会校验并在缺失时重建规则。
+  三个 nft 坑：①独立高优先级 base chain 的 `accept` **挡不住**同 hook 后序链的 drop（必须写进执行 drop 的那条链）；
+  ②managed 模式 bouncer 重启 flush 链、退出删整表，所以切换顺序必须是 `stop bouncer` → 等退出 → `nft -f` → `start bouncer`；
+  ③set-only 只用单个 `crowdsec-blacklists` / `crowdsec6-blacklists`（不带 `-CAPI`/`-crowdsec` 后缀）。
 - **自愈有闸门**：`--auto-fix` 只在「nft 里有边缘 IP 且 LAPI 里**没有**这条 ban」时才 `nft delete element`。
   LAPI 里那条决策还在时（`edge_ip_in_lapi=1`）删了 10s 内就会被 bouncer 加回来，必须先在 node7
   `docker exec crowdsec cscli decisions delete --ip 106.55.46.23`。这条约束写在脚本里，不要「顺手」把闸门去掉。
@@ -101,7 +111,11 @@ nc -z -w3 <边缘IP> 443 && echo OK
   走 service 路径得 `autofix=1 problems=[] ok=1`，`nft list set ... | grep -c 106.55.46.23` 归 0。
 - [metric] Gatus 端点：`crowdsec-nft-reconcile` / `crowdsec-edge-not-blocked` / `crowdsec-autofix-review` /
   `crowdsec-reconcile-heartbeat` 首次探测全 `success=true`（`observability-pipeline` 组 41 条端点中 4 条为新增）。
-- [code] `components/crowdsec-reconcile/{reconcile.py,install.sh,config.env,crowdsec-reconcile.{service,timer},README.md}`；
+- [command] 硬保护演练（12:48，k1 + node3）：`nft add element ip crowdsec crowdsec-blacklists '{ 106.55.46.23 timeout 300s }'` →
+  `crowdsec-reconcile --no-push --json` 报 `ok=0 blocked=1 stale=1 allow=1`，但 `TCP 443` 到边缘仍 `OK`；
+  注入 `203.0.113.254` → `stale=1`（对账未失效）；6 台 `set-only=2/2`、`allow=1`、`rc=0`，VM 中
+  `crowdsec_reconcile_edge_allow_present` 6 条全 1。
+- [code] `components/crowdsec-reconcile/{reconcile.py,install.sh,config.env,crowdsec-nft-rules.nft,crowdsec-nft-rules.service,crowdsec-reconcile.{service,timer},README.md}`；
   `components/gatus/endpoints.yaml` 的 4 条 `crowdsec-*` 端点。
 - [command] 门禁：`bash scripts/verify-context.sh`（15/15）与 `bash harness/bin/harness canary` 全绿。
 

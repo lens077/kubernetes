@@ -16,7 +16,10 @@
 #
 # 凭据边界：OTLP token 只落在主机 /etc/crowdsec-reconcile/otlp.token（0600），
 #   不进仓库、不进日志（本脚本全程不打印其值）。
-# 幂等：重复执行只覆盖脚本/配置/单元，不重启 crowdsec 或 bouncer；timer 改动后 daemon-reload。
+# 边缘 IP 硬保护：把 bouncer 切到 nftables set-only（官方支持），由本组件托管
+#   table ip/ip6 crowdsec 的链与规则，drop 前插入 `ip saddr <EDGE_IP> accept`；
+#   这样即使 bouncer fail-static 长期保留旧决策，边缘 IP 也永远不会被 drop。
+#   首次迁移（或 bouncer 配置变更）会重启一次 bouncer；此后重复执行不重启任何服务。
 # =============================================================================
 set -euo pipefail
 
@@ -66,6 +69,9 @@ echo "  bin:     $(test -x /usr/local/sbin/crowdsec-reconcile && echo present ||
 echo "  conf:    $(test -f /etc/crowdsec-reconcile/config && echo present || echo ABSENT)"
 echo "  token:   $(test -s /etc/crowdsec-reconcile/otlp.token && echo present || echo ABSENT)"
 echo "  last:    $(systemctl show crowdsec-reconcile.service -p ExecMainStatus --value 2>/dev/null) (0=last run ok)"
+echo "  nft-rules: $(systemctl is-enabled crowdsec-nft-rules.service 2>&1)/$(systemctl is-active crowdsec-nft-rules.service 2>&1)"
+echo "  set-only: $(grep -c 'set-only: true' /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml 2>/dev/null || echo 0)/2"
+echo "  allow:   $(nft -j list chain ip crowdsec crowdsec-chain-input 2>/dev/null | grep -c '106.55.46.23' || true) (1=边缘白名单在位)"
 EOS
   done
   exit 0
@@ -108,6 +114,8 @@ EOS
   scp -q -o ConnectTimeout=12 "$tmp/config" "$h:/tmp/crowdsec-reconcile.config"
   scp -q -o ConnectTimeout=12 "$DIR/crowdsec-reconcile.service" "$h:/tmp/crowdsec-reconcile.service"
   scp -q -o ConnectTimeout=12 "$DIR/crowdsec-reconcile.timer" "$h:/tmp/crowdsec-reconcile.timer"
+  scp -q -o ConnectTimeout=12 "$DIR/crowdsec-nft-rules.nft" "$h:/tmp/crowdsec-nft-rules.nft"
+  scp -q -o ConnectTimeout=12 "$DIR/crowdsec-nft-rules.service" "$h:/tmp/crowdsec-nft-rules.service"
   scp -q -o ConnectTimeout=12 "$DIR/README.md" "$h:/tmp/crowdsec-reconcile.README.md" 2>/dev/null || true
 
   # token 用 base64 嵌进远端脚本（走 stdin，不进 argv、不进日志）；之前写成
@@ -123,14 +131,46 @@ install -m 0644 /tmp/crowdsec-reconcile.config /etc/crowdsec-reconcile/config
 [ -f /tmp/crowdsec-reconcile.README.md ] && install -m 0644 /tmp/crowdsec-reconcile.README.md /usr/local/share/crowdsec-reconcile/README.md
 install -m 0644 /tmp/crowdsec-reconcile.service /etc/systemd/system/crowdsec-reconcile.service
 install -m 0644 /tmp/crowdsec-reconcile.timer /etc/systemd/system/crowdsec-reconcile.timer
+install -m 0644 /tmp/crowdsec-nft-rules.nft /etc/crowdsec-reconcile/crowdsec-nft-rules.nft
+install -m 0644 /tmp/crowdsec-nft-rules.service /etc/systemd/system/crowdsec-nft-rules.service
 umask 077
 printf '%s' '$token_b64' | base64 -d > /etc/crowdsec-reconcile/otlp.token
 rm -f /tmp/crowdsec-reconcile.py /tmp/crowdsec-reconcile.config \
-      /tmp/crowdsec-reconcile.service /tmp/crowdsec-reconcile.timer /tmp/crowdsec-reconcile.README.md
+      /tmp/crowdsec-reconcile.service /tmp/crowdsec-reconcile.timer \
+      /tmp/crowdsec-nft-rules.nft /tmp/crowdsec-nft-rules.service /tmp/crowdsec-reconcile.README.md
+
+# bouncer 切 set-only：只维护 set 内容，链/规则由本组件托管，重启不再冲掉边缘白名单。
+conf=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+changed=0
+if [ -f "\$conf" ] && grep -q '^mode: nftables' "\$conf" && grep -q 'set-only: false' "\$conf"; then
+  [ -f "\$conf.bak-before-set-only-20261224" ] || cp -a "\$conf" "\$conf.bak-before-set-only-20261224"
+  sed -i 's/^[[:space:]]*set-only: false$/    set-only: true/' "\$conf"
+  changed=1
+fi
 systemctl daemon-reload
+# 必须先重建表/链再启 bouncer：managed 模式退出时会整表删除 crowdsec/crowdsec6。
+systemctl enable crowdsec-nft-rules.service >/dev/null 2>&1 || true
+systemctl restart crowdsec-nft-rules.service
+# 清掉 managed 模式遗留的空 origin set（有元素的绝不动）
+for s in "ip crowdsec crowdsec-blacklists-CAPI" "ip crowdsec crowdsec-blacklists-crowdsec" "ip6 crowdsec6 crowdsec6-blacklists-CAPI"; do
+  if nft list set \$s >/dev/null 2>&1 && ! nft -j list set \$s | grep -q '"elem"'; then
+    nft delete set \$s 2>/dev/null || true
+  fi
+done
+if [ "\$changed" = 1 ]; then
+  # 关键顺序：managed 模式 bouncer 是在**收到 SIGTERM 退出时**才删表，
+  # 必须先等它完全退出，再重建表/链，最后才 start（否则反过来会被退出删掉，实测踩过）。
+  systemctl stop crowdsec-firewall-bouncer
+  for _i in \$(seq 1 30); do
+    systemctl is-active --quiet crowdsec-firewall-bouncer || break
+    sleep 0.3
+  done
+  systemctl restart crowdsec-nft-rules.service
+  systemctl start crowdsec-firewall-bouncer
+fi
 systemctl enable crowdsec-reconcile.timer >/dev/null 2>&1 || true
 systemctl start crowdsec-reconcile.timer 2>/dev/null || true
-echo "  installed; timer=\$(systemctl is-enabled crowdsec-reconcile.timer 2>&1)/\$(systemctl is-active crowdsec-reconcile.timer 2>&1)"
+echo "  installed; timer=\$(systemctl is-enabled crowdsec-reconcile.timer 2>&1)/\$(systemctl is-active crowdsec-reconcile.timer 2>&1) nft-rules=\$(systemctl is-active crowdsec-nft-rules.service 2>&1) bouncer_changed=\$changed"
 EOS
 
   # 4) 立刻跑一次验证（不等 3h 后的第一次 timer）

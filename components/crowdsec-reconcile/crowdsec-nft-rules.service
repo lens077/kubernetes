@@ -1,0 +1,14 @@
+[Unit]
+Description=CrowdSec nft 表/链/边缘 IP 白名单（bouncer set-only 模式的前置规则）
+Before=crowdsec-firewall-bouncer.service
+After=network.target
+Wants=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/crowdsec-reconcile/crowdsec-nft-rules.nft
+SyslogIdentifier=crowdsec-nft-rules
+
+[Install]
+WantedBy=multi-user.target

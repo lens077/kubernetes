@@ -17,6 +17,7 @@ context/project/kubernetes/edge/experience/crowdsec-stale-nft-ban-blocks-edge.md
   crowdsec_reconcile_blocked_edge_elements   nft 里命中 EDGE_IP 的元素数（须 0）
   crowdsec_reconcile_edge_ip_in_lapi         中央 LAPI 是否判了 EDGE_IP（须 0）
   crowdsec_reconcile_lapi_reachable          能否取到 /v1/decisions/stream（0/1）
+  crowdsec_reconcile_edge_allow_present      边缘 IP 白名单规则在位（0/1，bouncer set-only 模式的硬保护）
   crowdsec_reconcile_run_timestamp_seconds   心跳（死人开关；Gatus 查 8h 内有 6 台上报）
   crowdsec_reconcile_autofix_elements        本次运行自动删除的元素数（单次值，不是计数器）
 
@@ -48,6 +49,7 @@ DEFAULTS = {
     "OTLP_ENDPOINT": "https://otlp-dev.apikv.com/v1/metrics",
     "TOKEN_FILE": "/etc/crowdsec-reconcile/otlp.token",
     "BOUNCER_CONF": "/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml",
+    "NFT_RULES_FILE": "/etc/crowdsec-reconcile/crowdsec-nft-rules.nft",
     "SLEEP_BETWEEN": "12",       # > bouncer update_frequency(10s)，stale 复查用
     "LAPI_TIMEOUT": "45",
     "LAPI_ATTEMPTS": "3",
@@ -59,6 +61,7 @@ METRIC_NAMES = {
     "blocked": "crowdsec_reconcile_blocked_edge_elements",
     "edge_in_lapi": "crowdsec_reconcile_edge_ip_in_lapi",
     "lapi_ok": "crowdsec_reconcile_lapi_reachable",
+    "allow": "crowdsec_reconcile_edge_allow_present",
     "autofix": "crowdsec_reconcile_autofix_elements",
     "run_ts": "crowdsec_reconcile_run_timestamp_seconds",
 }
@@ -267,10 +270,63 @@ def nft_delete(elements, tables):
     return proc.returncode == 0, (proc.stderr or "").strip()[:400]
 
 
+ALLOW_CHAINS = (("ip", "crowdsec", "crowdsec-chain-input"),
+                ("ip", "crowdsec", "crowdsec-chain-forward"))
+
+
+def nft_chain_has_edge_allow(family, table, chain, edge):
+    """链里是否已有 `ip saddr <edge> ... accept` 规则（且排在 drop 之前）。"""
+    try:
+        proc = subprocess.run(["nft", "-j", "list", "chain", family, table, chain],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            return False
+        data = json.loads(proc.stdout or "{}")
+    except (FileNotFoundError, subprocess.TimeoutExpired, json.JSONDecodeError, OSError):
+        return False
+    for item in data.get("nftables", []):
+        rule = item.get("rule")
+        if not isinstance(rule, dict) or rule.get("chain") != chain:
+            continue
+        expr = rule.get("expr") or []
+        hit_edge = any(
+            isinstance(e.get("match"), dict)
+            and (e["match"].get("right") == edge)
+            and isinstance(e["match"].get("left"), dict)
+            and isinstance(e["match"]["left"].get("payload"), dict)
+            and e["match"]["left"]["payload"].get("field") == "saddr"
+            for e in expr
+        )
+        if hit_edge and any("accept" in e for e in expr):
+            return True
+    return False
+
+
+def edge_allow_present(edge):
+    return int(all(nft_chain_has_edge_allow(f, t, c, edge) for f, t, c in ALLOW_CHAINS))
+
+
+def ensure_edge_allow(cfg, edge):
+    """白名单规则缺失时重建托管 nft 规则（不清空 set 内容）。"""
+    if edge_allow_present(edge):
+        return
+    rules_file = cfg.get("NFT_RULES_FILE", DEFAULTS["NFT_RULES_FILE"])
+    try:
+        proc = subprocess.run(["nft", "-f", rules_file], capture_output=True,
+                              text=True, timeout=30)
+        if proc.returncode != 0:
+            log(f"重建边缘 IP 白名单规则失败: {(proc.stderr or '').strip()[:300]}")
+        else:
+            log("检测到边缘 IP 白名单缺失，已重建托管 nft 规则")
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        log(f"重建边缘 IP 白名单规则失败: {exc}")
+
+
 def reconcile(cfg, bouncer, edge, problems):
     """采一次 nft + LAPI，返回 result dict（不改任何状态）。"""
     res = {"ok": 0, "stale": 0, "blocked": 0, "edge_in_lapi": 0,
-           "lapi_ok": 0, "lapi_bans": 0, "sets": {}, "items": [], "lapi_set": None}
+           "lapi_ok": 0, "allow": 0, "lapi_bans": 0,
+           "sets": {}, "items": [], "lapi_set": None}
     tables = bouncer["tables"]
 
     lapi_set = None
@@ -318,9 +374,12 @@ def reconcile(cfg, bouncer, edge, problems):
     active = bouncer_active()
     if active is False:
         problems.append("crowdsec-firewall-bouncer 不是 active")
+    res["allow"] = edge_allow_present(edge)
+    if res["allow"] == 0:
+        problems.append(f"边缘 IP 白名单规则缺失（{cfg.get('NFT_RULES_FILE', DEFAULTS['NFT_RULES_FILE'])}）")
     res["ok"] = int(res["lapi_ok"] == 1 and present and res["blocked"] == 0
                     and res["edge_in_lapi"] == 0 and res["stale"] == 0
-                    and active is not False)
+                    and res["allow"] == 1 and active is not False)
     return res
 
 
@@ -343,11 +402,16 @@ def main(argv=None):
     problems = []
     autofix = 0
 
+    # 硬保护优先于对账：bouncer fail-static 会长期保留旧规则，边缘 IP 白名单
+    # 必须永远在 drop 之前生效；缺失就立刻重建托管 nft 规则再开始检测。
+    ensure_edge_allow(cfg, edge)
+
     bouncer = parse_bouncer(cfg["BOUNCER_CONF"])
     if bouncer is None:
         problems.append(f"找不到 {cfg['BOUNCER_CONF']}")
         res = {"ok": 0, "stale": 0, "blocked": 0, "edge_in_lapi": 0,
-               "lapi_ok": 0, "lapi_bans": 0, "sets": {}, "items": [], "lapi_set": None}
+               "lapi_ok": 0, "allow": edge_allow_present(edge), "lapi_bans": 0,
+               "sets": {}, "items": [], "lapi_set": None}
     else:
         res = reconcile(cfg, bouncer, edge, problems)
 
@@ -394,7 +458,7 @@ def main(argv=None):
                 push_otlp(cfg["OTLP_ENDPOINT"], token, host, {
                     "ok": res["ok"], "stale": res["stale"], "blocked": res["blocked"],
                     "edge_in_lapi": res["edge_in_lapi"], "lapi_ok": res["lapi_ok"],
-                    "autofix": autofix, "run_ts": time.time(),
+                    "allow": res["allow"], "autofix": autofix, "run_ts": time.time(),
                 })
             except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
                 problems.append(f"OTLP 推送失败: {exc}")
@@ -404,7 +468,8 @@ def main(argv=None):
     out = {
         "host": host, "edge_ip": edge, "ok": res["ok"], "stale": res["stale"],
         "blocked": res["blocked"], "edge_in_lapi": res["edge_in_lapi"],
-        "lapi_ok": res["lapi_ok"], "lapi_bans": res["lapi_bans"],
+        "lapi_ok": res["lapi_ok"], "allow": res["allow"],
+        "lapi_bans": res["lapi_bans"],
         "autofix": autofix, "sets": res["sets"], "problems": problems,
     }
     if args.json:
@@ -412,7 +477,8 @@ def main(argv=None):
     else:
         log(f"{host} edge={edge} ok={out['ok']} stale={out['stale']} "
             f"blocked={out['blocked']} edge_in_lapi={out['edge_in_lapi']} "
-            f"lapi_ok={out['lapi_ok']} lapi_bans={out['lapi_bans']} "
+            f"lapi_ok={out['lapi_ok']} allow={out['allow']} "
+            f"lapi_bans={out['lapi_bans']} "
             f"autofix={autofix} sets={out['sets']}")
         for p in problems:
             log("问题: " + p)

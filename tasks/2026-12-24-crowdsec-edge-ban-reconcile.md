@@ -16,11 +16,15 @@
 - **部署在主机侧（systemd timer），不是集群 CronJob**：Pod 看不到别的主机的 netfilter；6 台里多数
   （k1/k2/k3/node1）没有主机级 otelcol，CronJob 还要给集群配 6 套 SSH 私钥。
   主机侧判断、OTLP 推回集群、Gatus 查 VM。
-- 组件：`components/crowdsec-reconcile/{reconcile.py,install.sh,config.env,crowdsec-reconcile.{service,timer},README.md}`。
+- 组件：`components/crowdsec-reconcile/{reconcile.py,install.sh,config.env,crowdsec-nft-rules.nft,crowdsec-nft-rules.service,crowdsec-reconcile.{service,timer},README.md}`。
+- **硬保护（12:40 后补，根治 bouncer fail-static）**：6 台 bouncer 改 `nftables.*.set-only: true`（只维护 set 内容），
+  链与规则由 `crowdsec-nft-rules.nft` / `crowdsec-nft-rules.service` 托管，在 `crowdsec-chain-input` /
+  `crowdsec-chain-forward` 的 drop 之前插入 `ip saddr 106.55.46.23 counter accept`。
+  这样即使 bouncer fail-static 长期保留含边缘 IP 的旧规则，边缘也不会断网；对账仍报 `blocked=1` 叫人处理。
 - 调度：`OnCalendar=*-*-* 0/3:00:00` + `RandomizedDelaySec=300` + `Persistent=true`，每 3 小时。
 - 指标（`service_name="crowdsec-reconcile"`，resource 带 `host.name` → VM 里 `host_name`）：
   `crowdsec_reconcile_ok`、`_stale_elements`、`_blocked_edge_elements`、`_edge_ip_in_lapi`、
-  `_lapi_reachable`、`_autofix_elements`、`_run_timestamp_seconds`。
+  `_lapi_reachable`、`_edge_allow_present`、`_autofix_elements`、`_run_timestamp_seconds`。
 - 自愈闸门：`--auto-fix` 仅在 `blocked>0` 且 `edge_ip_in_lapi==0` 时 `nft delete element`；
   LAPI 里仍有该 ban 时先在 node7 `cscli decisions delete --ip 106.55.46.23`。
 - Gatus 4 条端点（`observability-pipeline` 组，6h，failure 1 / success 1）：
@@ -44,6 +48,11 @@
 4. 注入边缘 IP 会把本机到 node7 的 `decisions/stream` 一并封掉 → `lapi_reachable=0`，两件事一起看。
 5. `nft` 表独立于 iptables、`cscli decisions list` 看不到残留；LAPI 拉不到不能把 nft 全量算 stale；
    stale 复查要等 > bouncer 的 `update_frequency`(10s)；stream 2.1MB 需 gzip+重试。
+6. 边缘 IP 硬保护五个坑：①同 hook 不同 base chain 的 `accept` 不短路后序链 drop，必须写进执行 drop 的那条链；
+   ②managed 模式 bouncer 重启 flush 链、退出删整表，切换必须 `stop bouncer` → 等退出 → `nft -f` → `start bouncer`；
+   ③set-only 用单个 `crowdsec-blacklists`（不带 `-CAPI`/`-crowdsec` 后缀）；
+   ④托管规则必须自己声明 named counter，否则 `counter name "processed"` 报 `No such file or directory`；
+   ⑤`install.sh` 的远端 heredoc 未加引号，新增远端变量必须 `\$` 转义，否则本地 `set -u` 报 unbound variable。
 
 ## 完成自检
 
@@ -53,6 +62,7 @@
 - 自愈路径干净 —— 证据：注入边缘 IP 后 service 日志 `autofix=1 ok=1 problems=[]`，`nft list set ... | grep -c 106.55.46.23` 为 0；测试残留 `autofix_elements` series 已从 VM 删除
 - Gatus 端点上线并全绿 —— 证据：`kubectl -n ops rollout status deploy/gatus` 成功；`/api/v1/endpoints/statuses` 41 条中 4 条 `crowdsec-*` 均 `success=true`，无 failing 端点
 - 经验文档与索引 —— 证据：`context/project/kubernetes/edge/experience/crowdsec-stale-nft-ban-blocks-edge.md` 的「防复发」补 5 类坑与组件说明、「证据」补 command/metric 条目；`edge/INDEX.md` 已收录该文档
+- 边缘 IP 硬保护生效 —— 证据：6 台 `bouncer=active set-only=2/2 nft-rules=active allow=1 rc=0`；k1/node3 注入 `106.55.46.23` 到 `crowdsec-blacklists` 后 `ok=0 blocked=1 allow=1` 但 TCP 443 到边缘仍 OK；VM `crowdsec_reconcile_edge_allow_present` 6 条全 1
 - 门禁与 canary —— 证据：`bash scripts/verify-context.sh` 15/15；`bash harness/bin/harness canary` 21 探针全过，其中新增 `check_selfcheck_item_forms` 回归（普通列表条目带证据放行、缺 `—— 证据` 仍红）
 
 ## 顺带修掉的门禁互斥
