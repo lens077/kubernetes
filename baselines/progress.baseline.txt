@@ -1,0 +1,2 @@
+# 进度基线：只登记存量，修好后删行（反向棘轮）。每行 <文件> <复选框计数>。
+tasks/host-metrics-unification.md 7

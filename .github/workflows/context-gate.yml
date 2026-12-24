@@ -1,0 +1,24 @@
+# 文档/门禁 CI：check 证明仓库当前干净，canary 证明门禁仍拦得住。
+# PR 只跑 doctor + check；push 到 main 或打 tag 才跑 canary（大仓 canary 按探针复制多份沙箱）。
+# 理由与回退方法见 harness/docs/adaptation.md。
+name: context-gate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: doctor
+        run: bash harness/bin/harness doctor
+      - name: gate
+        run: bash scripts/verify-context.sh
+      - name: canary
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+        run: bash harness/bin/harness canary

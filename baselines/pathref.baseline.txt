@@ -1,0 +1,5 @@
+# PATH-REF 基线：只登记存量失效引用，修好后必须删行（反向棘轮）。每行 <文件>	<路径>。
+TODO.md	docs/reports/2026-09-11-reloader-reference.md
+TODO.md	context/team/node-graceful-shutdown.md
+TODO.md	scripts/deploy-k8s.sh
+context/decisions/proposed/2026-12-08-tasks-status-over-checkbox.md	tools/verify-tasks.sh
