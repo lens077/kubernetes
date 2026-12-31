@@ -1,5 +1,6 @@
 # 文档/门禁 CI：check 证明仓库当前干净，canary 证明门禁仍拦得住。
-# PR 只跑 doctor + check；push 到 main 或打 tag 才跑 canary（大仓 canary 按探针复制多份沙箱）。
+# 2026-12-31：PR #7 跳过 canary，合并后才发现 runner 缺少 LIVE-DRIFT 自检所需的 PyYAML。
+# PR 与主分支跑相同的三项检查，避免合并后才暴露依赖问题。
 # 理由与回退方法见 harness/docs/adaptation.md。
 name: context-gate
 
@@ -15,10 +16,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install canary dependency
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+        run: python -m pip install 'PyYAML==6.0.3'
       - name: doctor
         run: bash harness/bin/harness doctor
       - name: gate
         run: bash scripts/verify-context.sh
       - name: canary
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
         run: bash harness/bin/harness canary
