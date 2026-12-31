@@ -55,7 +55,7 @@ Pangolin 1.28.3、面板 online=True，重启可自动拉起。
   `/etc/host-watchdog/watchdog.env`（HOST_LABEL=node7）。备份见 node3 `/root/edge-migration-backup-20261212-115419/cert-chain/`。
   12-14 已用 `--force` 真实演练完整闭环：新证书到期 2027-03-14、ARI 下次续期 2027-03-01，
   指纹 B6FC…FDA6（acme=stage=traefik 实际三者一致），业务/WAF 回归通过。演练前备份 node7
-  `/root/cert-force-drill-backup-20261214T024153Z` + 本机 `.workbuddy/backup/cert-force-drill-pre-20261214`。
+  `/root/cert-force-drill-backup-20261214T024153Z` + 本机备份目录（.workbuddy/backup/cert-force-drill-pre-20261214）。
   ⚠️ fail-open 排查经验：若 WAF 突然全放行 + detector 报 `T1K invalid tag`，先比对插件源码 SHA256/镜像
   digest/PoolSize 排除迁移差异，再重启 traefik 重建 detector 连接即恢复（12-14 实测 200→403）。
 - **node3（后端）**：`apikv-cert-renew.timer` 与 `pangolin-strict-route.timer` 均于 12-14 **删除 unit 文件**

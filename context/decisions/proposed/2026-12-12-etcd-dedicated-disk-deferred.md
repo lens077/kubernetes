@@ -25,8 +25,7 @@ etcd commit 从 9ms 尖到 1.3s → apiserver 抖动 → 控制器 `leader elect
 
 **暂时不执行 etcd 独立盘 / 不加 SSD**，以软件侧缓解替代并保持基线可复核：
 
-- 采集器降采样（`components/profiling/patches/collector-io-downsample.patch.yaml`、
-  `components/opentelemetry-node/patches/hostmetrics-downsample.patch.yaml`）——已 apply，降低背景读盘。
+- 采集器降采样补丁已应用，降低背景读盘。操作时使用的本地文件为 collector-io-downsample.patch.yaml 与 hostmetrics-downsample.patch.yaml。
 - argocd-application-controller 调优（`components/argo/install.sh` 幂等 patch：reconciliation 300s /
   status processors 10 / resources limits）——降低全量 rebuild 频率与并发读盘。
 - etcd 已 defrag（db 206MB → 60.8MB）并做快照备份。
@@ -57,4 +56,4 @@ etcd commit 从 9ms 尖到 1.3s → apiserver 抖动 → 控制器 `leader elect
 ## 相关
 
 - `IO-STORM-BASELINE-2026-12-12.md`
-- `.workbuddy/memory/2026-12-12.md`
+- 本地工作日志（.workbuddy/memory/2026-12-12.md）
