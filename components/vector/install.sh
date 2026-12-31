@@ -8,5 +8,5 @@ comp_require_cluster
 
 log_step "安装 $ID → 命名空间 $NAMESPACE (DaemonSet)"
 ns_ensure "$NAMESPACE"
-helm_install_component "$DIR" --version 0.57.0
+helm_install_component "$DIR" --version "${CHART_VERSION:-0.64.0}"
 log_ok "$ID 安装完成(脱敏单测样例: examples/vector-test.yaml)"

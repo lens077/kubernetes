@@ -1,0 +1,7 @@
+# LIVE-DRIFT 存量漂移（反向棘轮：漂移消除后必须删行，否则门禁会红）
+# 每行 `<components/ 下的组件目录名>` + `# 原因`；新增漂移不许登记基线，先改本地/重跑 install.sh。
+openbao   # Helm release 记录的 user-supplied values 仍是 12-11 迁移前的 file 配置与旧 resources；
+          # 实际 ConfigMap openbao-config 已手工改为 raft，本地 values.yaml 已是 raft 的正确声明。
+          # 重跑 install.sh（helm upgrade）会在 OpenBao 2.7.4 人工解封窗口顺带对齐 release 记录。
+spegel    # 本地 values.yaml 钉 nodePort 30020（三节点 certs.d 依赖、保证重装可复现），线上
+          # release 用户值里丢了该键（实际 Service 仍持 30020）；维护窗口重跑 install.sh 对齐。

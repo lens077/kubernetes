@@ -29,6 +29,12 @@
    多个都合理、会实质改变结果的互斥选项仍用交互式选择。
 7. **长期计划与进度源**：唯一进度源是 `TODO.md`；跨会话计划写 `tasks/<slug>.md`，用 `Status:` 状态头
    （`planning → in-progress → done / blocked`），**不放复选框**。`done` 必须有「完成自检」段且每条带证据。
+8. **本地配置是线上配置的唯一真相源（local-first）**：本地有 kubectl/helm 能直达远端集群，所以修改任何
+   线上配置/资源时，**先改仓库内对应配置文件**（`components/<x>/values.yaml`、`manifests/`、`rules/`、
+   `bootstrap/*.env` …）并审阅 diff，**再**用仓库脚本或本地文件 apply；禁止用 `kubectl edit/patch/set`、
+   `helm upgrade --set` 等只改线上不回写的做法。线上改完若目标状态成立，必须当天把改动回写到本地并核对；
+   应急直改要在 `TODO.md` 登记回写项。收尾以 `LIVE-DRIFT` 门禁（全量 `verify-context.sh`）为准：
+   线上 Helm 实配 ≠ 本地渲染即红（2026-12-31 事故：vector 只 `helm --set`、CNP 只 `kubectl apply`，仓库无记录）。
 
 ## 知识索引
 
@@ -41,7 +47,7 @@
 ## 门禁
 
 ```bash
-bash scripts/verify-context.sh              # 全量：链接/路径/frontmatter/索引/预算/进度源/文档责任/新增凭据
+bash scripts/verify-context.sh              # 全量：链接/路径/frontmatter/索引/预算/进度源/文档责任/新增凭据/线上漂移
 bash scripts/verify-context.sh fast         # 快检集合（pre-commit 用）
 bash harness/bin/harness canary             # 门禁的门禁：证明每项检查真的会红
 bash harness/bin/harness doctor             # 配置与依赖自检

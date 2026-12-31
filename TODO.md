@@ -1,5 +1,39 @@
 # TODO
 
+## 2026-12-31 · 阶段 0 止损、CCR 首次拉取入口与 OpenEBS 升级
+
+- [x] **本地配置唯一真相源（local-first）落成 LIVE-DRIFT 门禁**：用户约定「改线上先改本地配置文件再 apply」写入 `AGENTS.md` 硬规则 8 + 决策 `context/decisions/implemented/2026-12-31-local-config-source-of-truth.md`；新增适配层 `harness/adapters/live-drift.sh`（tag `LIVE-DRIFT`）比对仓库声明 `HELM_CHART` 的 release 线上 `helm get values` 与本地 `values.yaml` 渲染结果，存量基线 `baselines/live-drift.baseline.txt`，canary 用假 helm 正反自检并隔离真实集群。回写线上实配到本地：vector / kyverno / external-secrets / tetragon（+spegel 补 prefer 键）；`verify-context.sh` 16/16、`harness doctor` lock 一致、`harness canary` 复跑验收。**待办**：openbao/spegel 两条基线待维护窗口重跑 install.sh 对齐；chart 版本漂移与非 Helm 对象未覆盖；ecommerce 仓 CNP 线上改动需回写其本地 `helm/files/zero-trust.yaml`。
+- [x] **阶段 0 止损**：三节点 CCR `hosts.toml` 注入 Spegel `pull+resolve`；k3 hit 1→18、拦截归零、3 个 ImagePullBackOff Pod 自愈 Running；`bootstrap` 真相源同步（不放宽 destination policy）。
+- [x] **CCR 首次拉取入口（方案 A）**：POC 四组对照证实 COS 签名不绑定 scheme；k1:8443 nginx 只重写 COS 302 Location 的 `http→https`，CA 下发三节点，真相源 digest 固定（`/Users/sumery/lens077/control-tower` commit `10d4565` 推 GitLab）；见 [`components/ccr-mirror/POC-2026-12-31.md`](components/ccr-mirror/POC-2026-12-31.md)。
+- [x] **阶段 3 OpenEBS 4.5.1→4.6.2 + LVM 1.9.1→1.10.1**：14 LV COW 快照 + Helm/PV/CRD 备份；Helm rev3 deployed、5 Pod Ready、14 PV Bound、两库 SELECT 1；CRD `v1alpha1` 不变；G4 按用户裁决 15min 4/4 采样签收，隔一段时间再复测；`bootstrap` 版本与镜像 registry 真相源同步。
+- [x] **G4 后续复测（15:13）**：三节点 Ready、无 Error Pod、OpenEBS 5 Pod Ready/0 重启、14 PV Bound、IO full avg60 ≤1.24%；k3 一个快照 COW 38.23% → 已扩容 1G→4G（占 9.56%，VG 余 32G）；历史 3 个 `cdc-reconcile-es` Error Job 已被清理（NotFound），当前最新 Job Complete。
+- [x] **阶段 2 Gateway API v1.6.1→v1.6.3**：用户 15:13 改裁决批准；备份 21 文件于 k1 `/var/backups/gateway-api-v1.6.1-before-20261231`；官方 bundle SHA256 `356c2b8e…` server-side apply；10 CRD Established、ReferenceGrant storage `v1beta1` 不变、5 Gateway Programmed、对象数未变。
+- [x] **promote-release.sh 保留 digest**：改脚本用 buildx imagetools 解析 3 镜像 digest 并写 `tag@sha256`，ci.yml release job 加 TCR login + buildx；已推送 GitLab 与 GitHub main `016c3ce`（含合并 origin PR #3）。
+- [x] **阶段 8 边缘网络 newt + Pangolin + gerbil + traefik**：newt 1.22.2→1.23.0 先升全部客户端（node1-7/k1-k3 主机级 + node7 self + k8s Deployment + Mac，逐台握手成功）；Pangolin 1.28.3→1.29.0（sqlite 备份 427M+镜像 641M，migration 1.29.0 成功，healthy，公网 200）；gerbil →1.6.1@digest `03f61662…`；traefik 3.8.0→3.8.3@digest `1b619d8d…`（node7；lyrapass traefik 3.7.12 未动）。备份 `/root/backup-before-edge-upgrade-20261231`。
+- [x] **第 7 项（k1:8443 首次拉取入口）**：保留观察、暂不考虑升级/降级；已建 2027-01-07 10:00 一次性提醒复评。
+- [ ] **待执行（用户已批准）**：OpenBao 2.7.4（等人工解封窗口）；Argo 事故恢复 5/7→7/7（ApplicationSet 与 application-controller 仍 0/0）；集群 `config-center-web` Deployment 对齐已固定的 digest。
+- [ ] **待用户审阅**：57 项清单其余 HOLD/CANDIDATE/BLOCKED 组件升级表单（含破坏性/向上兼容与客户端配置影响），15:13 用户同意可升级、需先看表。
+- [ ] **待决策（未裁决）**：OpenEBS 离机加密备份与真实 restore 演练；k3 机械盘 IOPS 根因治理；k1:8443 入口长期形态（观察中，2027-01-07 提醒）；控制面 HA / etcd 专用 SSD（用户 15:13 表示可随时重启，架构变更方案另议）。详见 [审核清单第七节](.project/upgrades/2026-12-31/REVIEW-2026-12-31.md)。
+- [ ] **已裁决不做**：destination policy 放宽 / report-only / 方案 B。
+
+## 2026-12-29 · 三节点安全升级与事故恢复（用户已授权）
+
+- [x] Kubernetes 1.37.4、Cilium 1.20.6、containerd 2.3.9 LTS（核心已验收），Helm、crictl、Spegel、Metrics Server、ES Exporter、VPA 共9项。
+- [ ] Argo CD 3.6.7 事故恢复及剩余组件安全升级，先恢复调度分布/GitOps，稳定后按 [长期升级总手册](context/team/upgrade-order.md)；Gateway API固定v1.6.3，基础稳定后OpenEBS CSI，OpenBao人工解封。 [实际进度与清单](.project/upgrades/2026-12-29/07-CURRENT-STATUS.md) · [执行记录](.project/upgrades/2026-12-29/03-EXECUTION-LOG.md)。
+
+## 2026-12-27 · k1 IO 预算治理与可观测性安全恢复（方案待评审授权）
+
+- [x] **P0 清盘 + etcd defrag + 迁离两个采集 Deployment（已授权执行）**：删 k1 `/tmp/grafana-13.4.1-docker.tar`(494M) 与 66 个未使用内网 CCR 旧镜像（公共仓库镜像含 Grafana/Alloy/Pyroscope 全部保留），containerd 40G→37G、根分区 57G→54G；etcd 快照 `/root/etcd-snapshot-before-defrag-20261227.db`(68M、SHA256 `b8ad1918…9026`) 后 defrag，DB 70M→53M、空闲 24%→0%、健康提案 7.97ms；`otel-opentelemetry-collector` 与 `vmalert` 加 NotIn k1 后落 k3。etcd WAL fsync p99 62.4ms→14.5ms、控制面 0 新重启，但 `full avg10` 13–19% 仍波动（未稳定 <15%）。
+- [x] **P1 k1 专用化调度 + cgroup v2 IO 权重分级（已授权执行）**：11 个留驻工作负载补 `dedicated=control-plane:NoSchedule` toleration 后给 k1 打污点（lyrapass-cloud 新 RS migrate exit 1，撤销其多余 toleration 回原稳定 RS）；3 批迁出 24 个无 PVC Pod，k3 加 `balance=k3:PreferNoSchedule` 防 requests 超 allocatable；部署 `components/k1-io-qos/`（k1 systemd timer 每 2min，54 scope 分档 1000/500/100/30）。k1 Pod 50→26、内存 used 7.3G→5.1–5.4G、`full avg10` 30.89%→0.00–0.14%、etcd WAL fsync p99 62.4ms→9.74ms、控制面 0 新重启、公网入口全 200。
+- [x] **P2 第一部分：恢复 Pyroscope + k1 低档 eBPF（已授权执行）**：`sts/pyroscope` 补 dedicated toleration 后 scale=1（沿用 k1 20Gi PVC 保 7 天历史，`/ready` 200）；新增 `components/profiling/manifests/03-alloy-ebpf-k1-low.yaml`（独立 ConfigMap 60s/5Hz + `ds/alloy-pyroscope-k1` 仅 k1，k2/k3 维持 30s/9Hz），eBPF tracer 挂载成功、两工作负载 cgroup 权重自动归 30。验收：`LabelValues(node)=k1,k2,k3`、`node="k1"` 火焰图 1304 帧含 Go runtime 栈、etcd WAL fsync p99 5.59ms、k1 `full avg10` 0.24–5.91%、控制面 0 新重启、全集群 0 异常 Pod。
+- [x] **P2 闸控部署 + 降档/回滚演练（已授权执行）**：新增 `components/k1-obs-gate/`（k2 systemd timer 每 1min，最小权限 SA token 经管道传 k2、不入库；dm-0 io_util>0.20 或 etcd p99>0.05 连续 5min 降 120s/3Hz，连续 15min <0.10 且 <0.02s 恢复 60s/5Hz）。演练 `--force-degrade` → Pod 内实测 `120s/3Hz`、`--force-restore` → Pod 内实测 `60s/5Hz`，状态 normal、控制面 0 重启、全集群 0 异常 Pod。计划 `tasks/2026-12-27-k1-io-budget-observability-restore.md` 已转 `done` 并含完成自检。
+- [ ] P3 待决策（本计划外独立决策）：是否重启 `2026-12-12-etcd-dedicated-disk-deferred.md` 的 k1 独立 SSD 与 `2026-12-14-control-plane-ha-deferred.md` 的 API 层冗余/stacked-etcd HA（重启条件已满足）。
+
+## 2026-12-26 · Grafana 13.4.1 升级与登录凭据漂移（升级已完成，凭据修复待授权）
+
+- [x] **Grafana 13.2.2 → 13.4.1 升级（chart 15.6.0，revision 14）**：k1 HTTP 临时分发 494M 镜像归档到 k2/k3 并 `ctr images import`（三节点 digest 一致），k1 执行 `components/grafana/install.sh`。验收：Pod 3/3、`/api/health` 内外均 13.4.1、公网 Origin CSRF 双侧正确（允许 401 / 无关 Origin 403）、5+1 数据源与 11 仪表盘预置正常；确认 k1 dm-0 收敛（读盘 300+→~100 MB/s、%util 70.5%、r_await 5.6ms、load 2.3、控制面 45m 无重启）后删除三件升级前备份 `/tmp/grafana.db.before-13.4.1`、`grafana-values-before-13.4.1.yaml`、`grafana-dashboards-before.txt`。镜像归档 `/tmp/grafana-13.4.1-docker.tar`（494M）仍留 k1。
+- [x] **Grafana admin 凭据漂移修复（用户单独授权方案 B 真轮换，已完成）**：只读核实漂移仅在 k1 本地降级凭据 `/var/lib/k8s-installer/creds/grafana-admin`（旧随机值 401），真相源 OpenBao `secret/k8s/hosting/grafana` → ESO Secret → Grafana DB 一致（200）。按 DB → OpenBao → ESO（`force-sync`）→ 本地顺序轮换为 48 字符随机 hex（13.4.1 CLI 入口为 `grafana cli admin reset-admin-password`，非独立 `grafana-cli`；首次尝试失败已自动回滚）。验收：新口令/本地文件 `/api/user` 200、旧口令 401，OpenBao/ESO/本地 `cmp` 全一致，`verify-browser.cjs --http-only` 公网 Origin 200 / 无关 Origin 403，ESO `secret synced`、Pod 未滚动。经验见 `context/project/kubernetes/observability/experience/grafana-admin-credential-drift.md`，计划见 `tasks/2026-12-26-grafana-admin-credential-drift.md`。
+
 ## 2026-12-24 · CrowdSec 残留 nft 封禁定时对账 + Gatus 监控（已完成）
 
 - [x] **六台客户端对账组件**：`components/crowdsec-reconcile/`（`reconcile.py` + `install.sh` + config + systemd service/timer + README）。主机侧 timer `OnCalendar=*-*-* 0/3:00:00`（每 3h，`RandomizedDelaySec=300`、`Persistent=true`）跑一次，对账 `nft -j list table ip/ip6 crowdsec` 的元素 ↔ LAPI `GET /v1/decisions/stream?startup=true`（gzip + 3 次重试、45s 超时），推 7 条 OTLP gauge 进 VM（`service_name="crowdsec-reconcile"`、`host_name`）。自愈闸门：`--auto-fix` 仅在 `blocked>0 且 edge_in_lapi==0` 时 `nft delete element`（LAPI 里仍有决策须先在 node7 `cscli decisions delete --ip 106.55.46.23`）。验收：6 台 timer `*-*-* 00/3:00:00` 一致、单次运行 `rc=0`、VM `crowdsec_reconcile_ok` 6 条全 1（`lapi_bans=14545`、`blocked=0`、`stale=0`）。
@@ -7,7 +41,6 @@
 - [x] **注入演练**：k1 注入 `106.55.46.23` → `ok=0 blocked=1`（同时 `lapi_reachable=0`，因为本机已把到 node7 的 stream 也封了）；service 走 `--auto-fix` → `autofix=1 ok=1 problems=[]`、nft 计数归 0；注入 `203.0.113.254` → `ok=0 stale=1` 不误删。测试残留 series 已从 VM 删（`delete_series` 走 POST）。**踩坑并修掉**：`OnCalendar=*:0/3` 实为每 3 分钟（首版六台跑了 3 分钟一轮）；自愈后强置 `ok=1` 且 `problems` 跨两次采集累积 → 输出 `ok=1` 与「LAPI stream 失败」并存；`autofix_total` 是单次值改名 `_autofix_elements`。
 - [x] **经验沉淀**：`context/project/kubernetes/edge/experience/crowdsec-stale-nft-ban-blocks-edge.md` 的「防复发」补 5 类坑 + 组件与端点说明、「证据」补 command/metric 条目；`edge/INDEX.md` 已收录。
 - [x] **门禁互斥修复**：决策「tasks/ 用状态头不放复选框」与 kit 的 SELFCHECK（只认 `- [x]`）互斥；按决策意图放宽 `harness/checks/85-selfcheck.sh` 的条目匹配为普通 `- ` 也可，补 `canary/run.sh` 的 `check_selfcheck_item_forms` 回归并修正恒绿的 `positives/SELFCHECK.sh`。验收：`verify-context.sh` 15/15、`harness canary` 21 探针全过。计划见 `tasks/2026-12-24-crowdsec-edge-ban-reconcile.md`。
-
 - [x] **根治 bouncer fail-static（12:40 补）**：6 台 bouncer 改 `nftables.*.set-only: true`（官方支持，只维护 set 内容），`components/crowdsec-reconcile/` 新增 `crowdsec-nft-rules.nft` + `crowdsec-nft-rules.service` 托管 `table ip crowdsec` / `ip6 crowdsec6` 的链与规则，在 `crowdsec-chain-input` / `crowdsec-chain-forward` 的 drop 之前插 `ip saddr 106.55.46.23 counter accept`；`reconcile.py` 新增 `edge_allow_present` 指标与缺失自动重建。踩坑：同 hook 独立高优先级 base chain 的 `accept` 不短路后序 drop、managed 模式 bouncer 退出删整表（切换须先 stop 等退出再 `nft -f`）、set-only 的 set 名无 origin 后缀、named counter 需声明。验收：6 台 `set-only=2/2 allow=1 rc=0`，k1/node3 注入边缘 IP 后 `ok=0 blocked=1` 仍告警但 TCP 443 到边缘保持连通，VM `crowdsec_reconcile_edge_allow_present` 6 条全 1。
 
 ## 2026-12-23 · Grafana ops-portal 值班指标缺失补全（已完成）

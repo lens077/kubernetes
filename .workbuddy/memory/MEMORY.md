@@ -11,6 +11,7 @@
 - 迁入口：①云防火墙（Lighthouse）放行 UDP 51820/21820/30003 + TCP 30001,2,4,5（ufw≠云防火墙，缺 UDP→newt 全断→502，`nc -u` 假成功，判据 `tcpdump -ni any udp port 51820`）；②`:latest` 镜像须 node3 save→node7 load（漂移致 WG 异常）；③切 DNS 后各机 flush-caches + restart newt，k8s rollout restart deploy/newt，判据 `Server version: 1.28.3`；④清 `/tmp/newt-*` 孤儿进程（`pkill -x newt` 杀不到）。
 - 升服务端前先升所有 newt；Pangolin 与 newt 版本线独立（newt 最新 1.22.2，没有 1.28.3）。1.28.x 端口：3000 API / 3001 internal / 3002 UI / 3005 AI。schema 迁移用 `sqlite3.backup()` 快照；k1 仓库副本是历史独立拷贝，改 manifest 要在 k1 本地改。
 - 凭据不入库（OpenBao + ESO）；不可逆动作需授权，授权后直接做。机房拉 GitHub 用 ghfast.top；换版本先逐节点 `crictl pull`。
+- **本地配置是线上配置的唯一真相源（local-first，AGENTS 硬规则 8）**：本地 kubectl/helm 能直达远端集群，但改线上配置必须先改仓库内对应配置文件（`components/<x>/values.yaml`、`manifests/`、`rules/`、`bootstrap/*.env`）再 apply；禁止 `kubectl edit/patch/set`、`helm upgrade --set` 只改线上。线上改动若成立当天回写本地，应急直改在 `TODO.md` 登记回写项。门禁 `verify-context.sh`（全量与 pre-commit 快检都跑）的 LIVE-DRIFT 会比对仓库声明 `HELM_CHART` 的 release 线上实配 vs 本地 `values.yaml` 渲染（auto：helm 不在/集群不可达跳过；存量漂移基线 `baselines/live-drift.baseline.txt`；`opentelemetry(-node)` 因 install.sh `-f "$dyn"` 在跳过名单）。2026-12-31 已回写 vector/kyverno/external-secrets/tetragon 本地 values，openbao/spegel 留基线待维护窗口。
 
 ## 判障速查
 - 502/403 先查 `targets.siteId`：target 的 127.0.0.1 是「该 site 的 localhost」；siteId=1 local 不经 newt。`gateway.apikv.com/` 404、`auth.apikv.com` 404、`crowdsec.apikv.com/health` 403 均预期。三域名：config(200)/config-api(healthz 200)/gateway(readyz)。

@@ -134,11 +134,18 @@ for docroot in docs:
         except OSError:
             continue
         # 同时提取 Markdown 相对链接目标（README 的组件清单用 ](components/xxx/) 形式，无反引号）
+        # 2026-12-31 事故：context/team/topology.md 与 upgrade-order.md 含
+        # `../../.project/upgrades/2026-12-29/*.md` 链接，宿主 DEAD-LINK 绿但 canary 恒红。
+        # 根因是旧实现把相对链接当成相对仓库根解析，../../ 被算到仓库外从而漏镜像。
+        # 改为按文档所在目录解析，再归一化成相对仓库根的路径；只镜像宿主真实存在的目标，
+        # 文档里的坏链本就该被 DEAD-LINK 拦，不能替它补文件。
         for m in re.findall(r"\]\(([^)]+)\)", text):
             m = m.split("#")[0].strip()
-            # 只镜像宿主上真实存在的目标；文档里的坏链本就该被 DEAD-LINK 拦，不能替它补文件。
-            if m and not m.startswith(("http", "mailto:", "/")) and os.path.exists(os.path.join(root, m)):
-                refs.add(m)
+            if not m or m.startswith(("http", "mailto:", "/")):
+                continue
+            target = os.path.relpath(os.path.normpath(os.path.join(os.path.dirname(f), m)), root)
+            if not target.startswith("..") and os.path.exists(os.path.join(root, target)):
+                refs.add(target)
         for m in re.findall(r"`([^`\n]+)`", text):
             m = re.sub(r":[\d,\-]+$", "", m)
             if "*" in m or "?" in m or " " in m or "://" in m or "$" in m:
@@ -204,7 +211,13 @@ run_gate() { # run_gate <sandbox> → 输出，rc 通过全局 RC 返回
   # 只保留显式传入的 HARNESS_REPO_ROOT / HARNESS_CONFIG。
   while IFS= read -r v; do scrub+=(-u "$v"); done < <(env | sed -n 's/^\(HARNESS_[A-Za-z0-9_]*\)=.*/\1/p')
   RC=0
+  # LIVE-DRIFT 必须与真实集群隔离：沙箱不复制 kubeconfig，但进程仍继承宿主的
+  # HOME/KUBECONFIG，适配层会连到真实集群——线上漂移一发生 clean-template 就恒红，
+  # canary 测的成了线上状态而不是门禁判定。宿主 config 用 ${HARNESS_LIVE_DRIFT:-auto}
+  # 保留环境变量覆盖，这里显式关掉；判定本身另由 check_live_drift_fixture 用假 helm 正反验证。
+  # 触发事故（2026-12-31）：新增 LIVE-DRIFT 时若不在 run_gate 关掉，canary 会随线上漂移变红。
   OUT=$(env "${scrub[@]}" HARNESS_REPO_ROOT="$sb" HARNESS_CONFIG="$sb/harness.config.sh" \
+        HARNESS_LIVE_DRIFT=off \
         bash "$sb/harness/bin/harness" check 2>&1) || RC=$?
 }
 
@@ -384,6 +397,28 @@ check_external_paths() {
     fails=$((fails + 1)); return
   fi
   printf '  ✓ selfcheck external-paths: 仓库外资源按相对位置铺设\n'
+}
+
+check_relative_parent_link_mirror() {
+  # 2026-12-31 事故：copy_external 用仓库根而非文档目录解析 Markdown 相对链接，
+  # 导致 context/team 的 ../../.project/... 链接漏镜像、clean-template 恒红。
+  local base="$workdir/aux-rellink"
+  local src="$base/repo"
+  local out="$base/sandbox/template"
+  mkdir -p "$src/context/team" "$src/.project/upgrades" "$out"
+  printf '# t\n\n见 [证据](../../.project/upgrades/01-INVENTORY.md) 与 [缺件](../../.project/upgrades/MISSING.md)。\n' \
+    > "$src/context/team/topology.md"
+  printf 'inventory\n' > "$src/.project/upgrades/01-INVENTORY.md"
+  ( REPO_ROOT="$src"; HARNESS_CANARY_EXTERNAL="context .project"; copy_external "$out" )
+  if [ ! -e "$out/.project/upgrades/01-INVENTORY.md" ]; then
+    printf '  ✗ selfcheck relative-parent-link: 跨目录相对链接目标未镜像\n'
+    fails=$((fails + 1)); return
+  fi
+  if [ -e "$out/.project/upgrades/MISSING.md" ]; then
+    printf '  ✗ selfcheck relative-parent-link: 坏链被错误补文件\n'
+    fails=$((fails + 1)); return
+  fi
+  printf '  ✓ selfcheck relative-parent-link: 跨目录相对链接按文档目录解析、坏链仍不补\n'
 }
 
 check_path_ref_patterns() {
@@ -569,6 +604,71 @@ HARNESS_EVIDENCE_LABELS="log sql issue"'
   done
 }
 
+check_live_drift_fixture() {
+  # LIVE-DRIFT 适配层正反样本（2026-12-31）：canary 沙箱连不到集群（run_gate 已强制
+  # HARNESS_LIVE_DRIFT=off），这里用假 helm 垫片直接跑适配层，证明判定不是恒绿/恒红：
+  # ① 本地 ${SC_NAME} 按 config env 渲染后与线上一致 → 绿；
+  # ② 线上多出 --set 键 → 红且带 [LIVE-DRIFT] 与组件名；
+  # ③ 登记基线后不再报红，但漂移消失后基线还在 → 红（反向棘轮）；
+  # ④ 集群不可达：auto 跳过绿、required 红；off 对漂移也绿。
+  local aux="$workdir/aux-livedrift" bin rc out ok=1
+  bin="$aux/bin"
+  rm -rf "$aux"; mkdir -p "$aux/components/demo" "$aux/bootstrap" "$aux/baselines" "$bin"
+  printf 'ID=demo\nNAMESPACE=demo-ns\nHELM_CHART=demo/demo\nRELEASE=demo\n' > "$aux/components/demo/component.env"
+  printf 'storage:\n  className: ${SC_NAME}\n  size: 1Gi\nimage:\n  tag: 1.0.0\n' > "$aux/components/demo/values.yaml"
+  printf 'SC_NAME="openebs-lvm"\n' > "$aux/bootstrap/config.hosting.env"
+  cat > "$aux/bin/helm" <<'HELM'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "list -A")
+    if [ "${FAKE_HELM_DOWN:-0}" = 1 ]; then echo "cluster unreachable" >&2; exit 1; fi
+    printf '[{"name":"demo","namespace":"demo-ns","chart":"demo-1.0.0","status":"deployed"}]\n' ;;
+  "get values") cat "${FAKE_HELM_VALUES:?}" ;;
+  *) echo "fake helm: unsupported $*" >&2; exit 2 ;;
+esac
+HELM
+  chmod +x "$aux/bin/helm"
+  printf '{"storage":{"className":"openebs-lvm","size":"1Gi"},"image":{"tag":"1.0.0"}}' > "$aux/live-ok.json"
+  printf '{"storage":{"className":"openebs-lvm","size":"1Gi"},"image":{"tag":"1.0.0","pullPolicy":"Always"}}' > "$aux/live-drift.json"
+  # live_drift_run <mode> <values文件> [down] → 全局 rc/out
+  live_drift_run() {
+    rc=0
+    out=$(env HARNESS_REPO_ROOT="$aux" HARNESS_KIT="$KIT_ROOT" \
+          HARNESS_LIVE_DRIFT="$1" HARNESS_LIVE_DRIFT_CONFIG_ENV="bootstrap/config.hosting.env" \
+          HARNESS_LIVE_DRIFT_SKIP="" HARNESS_LIVE_DRIFT_BASELINE="baselines/live-drift.baseline.txt" \
+          FAKE_HELM_VALUES="$2" FAKE_HELM_DOWN="${3:-0}" PATH="$bin:$PATH" \
+          bash "$KIT_ROOT/adapters/live-drift.sh" 2>&1) || rc=$?
+  }
+  : > "$aux/baselines/live-drift.baseline.txt"
+  live_drift_run auto "$aux/live-ok.json"
+  [ "$rc" -eq 0 ] || { printf '  ✗ selfcheck live-drift: 一致样本被误杀 rc=%s\n%s\n' "$rc" "$out"; ok=0; }
+  live_drift_run auto "$aux/live-drift.json"
+  if [ "$rc" -ne 1 ] || ! printf '%s' "$out" | grep -qF "[LIVE-DRIFT]" || ! printf '%s' "$out" | grep -qF "demo"; then
+    printf '  ✗ selfcheck live-drift: 线上多出键未报红 rc=%s\n%s\n' "$rc" "$out"; ok=0
+  fi
+  printf 'demo  # 已知漂移\n' > "$aux/baselines/live-drift.baseline.txt"
+  live_drift_run auto "$aux/live-drift.json"
+  [ "$rc" -eq 0 ] || { printf '  ✗ selfcheck live-drift: 基线条目未放行 rc=%s\n%s\n' "$rc" "$out"; ok=0; }
+  live_drift_run auto "$aux/live-ok.json"
+  if [ "$rc" -ne 1 ] || ! printf '%s' "$out" | grep -qF "[LIVE-DRIFT]"; then
+    printf '  ✗ selfcheck live-drift: 基线反向棘轮未生效 rc=%s\n%s\n' "$rc" "$out"; ok=0
+  fi
+  : > "$aux/baselines/live-drift.baseline.txt"
+  live_drift_run auto "$aux/live-ok.json" 1
+  [ "$rc" -eq 0 ] || { printf '  ✗ selfcheck live-drift: 集群不可达时 auto 未跳过 rc=%s\n%s\n' "$rc" "$out"; ok=0; }
+  live_drift_run required "$aux/live-ok.json" 1
+  if [ "$rc" -ne 1 ] || ! printf '%s' "$out" | grep -qF "[LIVE-DRIFT]"; then
+    printf '  ✗ selfcheck live-drift: 集群不可达时 required 未判红 rc=%s\n%s\n' "$rc" "$out"; ok=0
+  fi
+  live_drift_run off "$aux/live-drift.json"
+  [ "$rc" -eq 0 ] || { printf '  ✗ selfcheck live-drift: off 未跳过 rc=%s\n%s\n' "$rc" "$out"; ok=0; }
+  if [ "$ok" = 1 ]; then
+    printf '  ✓ selfcheck live-drift: 渲染一致放行、线上多键判红、基线放行、基线棘轮与不可达/off 分支正确\n'
+  else
+    fails=$((fails + 1))
+  fi
+}
+
 check_selfcheck_item_forms() {
   # 本仓适配回归（2026-12-24）：SELFCHECK 的「完成自检」条目接受 `- [x] ` 与普通 `- ` 两种写法。
   # 事故：决策 2026-12-08-tasks-status-over-checkbox.md 禁止 tasks/ 出现复选框（PROGRESS-SRC 会拦），
@@ -612,6 +712,7 @@ check_probe_isolation
 check_gitleaks_copy
 check_single_file_doc_root
 check_external_paths
+check_relative_parent_link_mirror
 check_path_ref_patterns
 check_path_ref_line_forms
 check_path_ref_no_per_token_fork
@@ -619,6 +720,7 @@ check_secrets_allowlist
 check_skill_ref_probe_config
 check_evidence_heading_levels
 check_selfcheck_item_forms
+check_live_drift_fixture
 
 declared_tags=""
 for f in "$KIT_ROOT"/checks/*.sh; do

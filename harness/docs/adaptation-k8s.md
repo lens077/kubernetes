@@ -6,7 +6,7 @@
 ## 入口
 
 - 全量门禁：`bash scripts/verify-context.sh`
-- 快检：`bash scripts/verify-context.sh fast`
+- 快检：`bash scripts/verify-context.sh fast`（含 LIVE-DRIFT；离线/无 helm 时 auto 跳过）
 - 门禁元评测：`bash harness/bin/harness canary`
 - 配置自检：`bash harness/bin/harness doctor`
 
@@ -62,6 +62,36 @@
   同写法缺 `—— 证据` 仍红）与 `positives/SELFCHECK.sh`（原来写 `Status: done`，
   命不中本仓的正则 `^> \*\*Status\*\*: *\`done\``，整篇被跳过、恒绿没测到判定）。
   **升级 kit 后要重新应用这两处，并跑 canary。**
+
+## 适配层检查：LIVE-DRIFT（线上配置漂移）
+
+- **触发事故（2026-12-31）**：本地有 kubectl/helm 能直达远端集群，当天出现「只改线上、不落本地」——
+  vector 用 `helm upgrade --set` 临时覆盖 image/tolerations、CiliumNetworkPolicy 只 apply 进集群；
+  本地文件还停在旧值，下一次按本地 apply 会把线上改动冲掉，仓库也描述不出线上真实状态。
+  用户约定：**本地对应的配置文件是唯一真相源；改线上必须先改本地配置文件，再应用它**（AGENTS.md 硬规则 8）。
+- **验什么**（`harness/adapters/live-drift.sh`，tag `LIVE-DRIFT`，全量与 pre-commit 快检都跑：`# fast: 1`，集群可达时约 3–5s）：
+  遍历 `components/*/component.env` 里声明了 `HELM_CHART` 的组件；集群存在同 ns/name 的 Helm
+  release 时，`helm get values -o json`（user-supplied values）必须与本地
+  `components/<组件>/values.yaml` 经 `render_tpl` 同规则（`${VAR}` 由
+  `HARNESS_LIVE_DRIFT_CONFIG_ENV` + `component.env` 替换）渲染后的字典**严格相等**（bool/int 区分）。
+- **配置**：`HARNESS_LIVE_DRIFT`（`auto` 默认：helm 不存在/集群不可达跳过——CI 无 kubeconfig；`required`：
+  不可达即红；`off`：跳过）、`HARNESS_LIVE_DRIFT_CONFIG_ENV`（`bootstrap/config.hosting.env`）、
+  `HARNESS_LIVE_DRIFT_SKIP`（`opentelemetry opentelemetry-node`：install.sh 会 `-f "$dyn"` 按集群已装
+  后端动态拼值，无法与 values.yaml 逐字比）、`HARNESS_LIVE_DRIFT_BASELINE`
+  （`baselines/live-drift.baseline.txt`，存量漂移，反向棘轮：漂移消除后必须删行）。
+- **失败意味着**：线上 Helm 实配被绕过本地文件改过（或本地改了没 apply）。修法二选一：
+  把线上改动回写本地 values.yaml 并审阅（线上即目标态），或本地本来就对就重跑
+  `bash components/<x>/install.sh` 让线上对齐本地；**不要**把新增漂移登记进基线。
+- **边界**：只覆盖仓库声明 `HELM_CHART` 的 Helm release 的 values。**不比对** chart 版本（install.sh
+  的 `--version` 与线上 `helm list` 的漂移是另一类债），也不比对集群内非 Helm 对象
+  （ConfigMap/CRD/CNP 等，来源可能不在本仓，需要逐对象登记本地映射后再扩展）；
+  `spegel` 的 `nodePort` 与 `openbao` 的 migration 后 release 记录是存量漂移，见基线注释。
+- **canary**：`canary/run.sh` 的 `run_gate` 强制注入 `HARNESS_LIVE_DRIFT=off` 与真实集群隔离；
+  判定本身由 `check_live_drift_fixture` 用假 `helm` 垫片正反验证（渲染一致放行、线上多键判红、
+  基线放行、基线棘轮、不可达 auto/required 与 off 分支）。
+- **常见误配**：`harness.config.sh` 里必须写 `${HARNESS_LIVE_DRIFT:-auto}` 而不是裸 `auto`，
+  否则 canary 注入的 `off` 会被配置文件覆盖、沙箱连到真实集群；`install.sh` 新增 `-f`/`--set`
+  动态值的组件要进 `HARNESS_LIVE_DRIFT_SKIP` 或在本地 values 里显式出现同样字段，别让它变恒红。
 
 ## 基线（反向棘轮）
 

@@ -1,6 +1,17 @@
 # Vector Agent —— 2026-08-20 选型定稿 §8（替 fluent-bit；VRL PII 脱敏可单测）
 # 双写期与 fluent-bit 并行：Vector→VictoriaLogs，fluent-bit→Loki，互不影响
 role: Agent
+# 2026-12-31 回写（LIVE-DRIFT）：线上 release 曾用 helm --set 临时覆盖 image/tolerations，
+# 本地未记。按「本地配置文件是唯一真相源」把目标值补回这里，之后应用一律走
+# bash components/vector/install.sh；不要再对线上 helm upgrade --set。
+image:
+  tag: 0.64.0-distroless-libc   # chart 0.64.0 默认 app 版本；2026-12-31 升，vector validate PASS
+  pullPolicy: IfNotPresent
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: control-plane
+    effect: NoSchedule
 extraObjects:
   - apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy

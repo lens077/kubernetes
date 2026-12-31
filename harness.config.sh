@@ -78,3 +78,16 @@ HARNESS_EXTRA_CHECKS_DIR="harness/adapters"
 
 # ── 文档责任映射 ─────────────────────────────────────────────────
 HARNESS_BASE_REF=""
+
+# ── 线上配置漂移（LIVE-DRIFT 适配层）─────────────────────────────
+# 用户约定（2026-12-31）：本地对应的配置文件是线上配置的唯一真相源；改线上必须先改本地
+# 再 apply。适配层把「仓库管理的 Helm release 线上 user-supplied values」与本地
+# values.yaml 渲染结果逐字段比对，不等即红（触发事故：vector helm --set、CNP 只改线上）。
+# auto：有 helm 且集群可达才校验，不可达跳过（CI 无 kubeconfig）；required：不可达即红；
+# off：跳过（canary 沙箱隔离）。写成 ${VAR:-auto} 以便 canary/离线用环境变量覆盖。
+HARNESS_LIVE_DRIFT="${HARNESS_LIVE_DRIFT:-auto}"
+HARNESS_LIVE_DRIFT_CONFIG_ENV="bootstrap/config.hosting.env"
+# install.sh 会额外 -f 动态生成值文件（依赖集群里装了哪些后端），无法与 values.yaml 逐字比
+HARNESS_LIVE_DRIFT_SKIP="opentelemetry opentelemetry-node"
+# 存量漂移基线（反向棘轮：漂移消除后必须删行）
+HARNESS_LIVE_DRIFT_BASELINE="baselines/live-drift.baseline.txt"

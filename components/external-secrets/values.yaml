@@ -5,6 +5,11 @@
 # 三个组件共用同一镜像、不同入参。
 installCRDs: true
 concurrent: 1
+# 2026-12-31 回写（LIVE-DRIFT）：线上 release 实配带此键（leader election 自己建 Role），
+# 本地 values 原先缺记，导致与线上实配漂移。
+rbac:
+  leaderElection:
+    create: true
 
 image:
   repository: ghcr.io/external-secrets/external-secrets

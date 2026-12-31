@@ -11,6 +11,7 @@
 | 决策 | 状态 | 管什么 |
 |---|---|---|
 | [2026-12-08-harness-adaptation.md](implemented/2026-12-08-harness-adaptation.md) | implemented | harness 从电商仓移植到集群仓的裁剪：公网 IP / 历史凭据 / 进度源 |
+| [2026-12-31-local-config-source-of-truth.md](implemented/2026-12-31-local-config-source-of-truth.md) | implemented | 本地配置是线上配置唯一真相源（local-first）；改线上先改本地再 apply，LIVE-DRIFT 门禁比对 Helm 实配与本地 values |
 | [2026-11-12-edge-migration-node3.md](implemented/2026-11-12-edge-migration-node3.md) | implemented | 边缘核心从 node1 迁到 node3，node1 退役边界 |
 | [2026-09-04-meilisearch-retirement.md](implemented/2026-09-04-meilisearch-retirement.md) | implemented | Meilisearch 退役与人工回滚入口 |
 | [2026-09-11-openbao-credential-source.md](implemented/2026-09-11-openbao-credential-source.md) | implemented | OpenBao + ESO 成为凭据真相源 |

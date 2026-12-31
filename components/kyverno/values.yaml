@@ -73,3 +73,7 @@ config:
         - key: kubernetes.io/metadata.name
           operator: NotIn
           values: [kube-system, argocd]
+
+# 2026-12-31 回写（LIVE-DRIFT）：线上 release 实配（kyverno 升级时显式确认不再强制执行旧策略）。
+upgrade:
+  acknowledgeLegacyPoliciesNotEnforced: true

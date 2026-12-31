@@ -5,13 +5,22 @@ nodeSelector: {}
 hostNetwork: true
 
 tetragon:
+  # 2026-12-31 回写（LIVE-DRIFT）：线上 release 实配资源与 startupProbe 比本地早先的大；
+  # 以线上实配回写本地，后续应用走 bash components/tetragon/install.sh。
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 256Mi
     limits:
-      cpu: 100m
-      memory: 250Mi
+      cpu: 200m
+      memory: 512Mi
+  startupProbe:
+    failureThreshold: 10
+    grpc:
+      port: 6789
+      service: startup
+    periodSeconds: 15
+    timeoutSeconds: 60
   debug: false
   processCacheSize: 16384
   enableProcessCred: true
@@ -50,6 +59,8 @@ export:
 
 tetragonOperator:
   replicas: 1
+  # 2026-12-31 回写（LIVE-DRIFT）：线上 release 实配开启 forceUpdateCRDs。
+  forceUpdateCRDs: true
   # 单副本 operator 不增加节点覆盖，固定 hostname 只会制造无谓的恢复依赖。
   nodeSelector: {}
   resources:
