@@ -12,7 +12,8 @@ description: 节点 / siteId / 边缘入口 / 操作位置的唯一事实表
 
 - `node7`（`106.55.46.23`，SSH 38413）：**边缘主入口（2026-12-12 从 node3 迁入）** ——
   pangolin 1.28.3 + gerbil + traefik 3.8.0 + crowdsec + SafeLine 六容器（tengine 以 profile 禁用）
-  + apikv-site / lyrapass-site 静态站，共 12 容器。newt 二进制客户端已全部指向此处。
+  + apikv-site 静态站，共 11 容器（lyrapass-site 站点容器与路由已下线，2026-12-31
+  移除其 Gatus 探针；恢复站点时连同 Pangolin 资源、DNS 与探针一起加回）。newt 二进制客户端已全部指向此处。
   ⚠️ 云防火墙（Lighthouse `lhins-os1jeiuh`）须放行 TCP 80/443、UDP 51820/21820、
   TCP 30001/30002/30004/30005、UDP 30003 —— 仅 ufw 放行不够，两层都要放（见 `NODE7-SECURITY-HARDENING-RUNBOOK.md`）。
 - `node3`（`193.112.22.183`，SSH 34125）：**已退为纯业务后端** —— 入口栈（pangolin/gerbil/traefik/
