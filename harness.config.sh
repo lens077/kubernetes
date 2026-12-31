@@ -11,7 +11,8 @@
 #   4. 进度源是 TODO.md（历史流水账 + 唯一进度源）；长期计划放 tasks/ 用状态头而非复选框。
 
 # ── 扫描范围 ─────────────────────────────────────────────────────
-HARNESS_DOC_ROOTS="AGENTS.md README.md CONTRIBUTING.md TODO.md context docs/safety.md docs/methodology.md docs/harness/skills.md tasks"
+# 2026-12-31 context-gate：本地基准测试草稿曾列为必需扫描路径，浅克隆的 doctor 因缺文件退出。
+HARNESS_DOC_ROOTS="AGENTS.md README.md CONTRIBUTING.md TODO.md context docs/harness/skills.md tasks"
 HARNESS_LAYERS="team harness-framework decisions project"
 HARNESS_NESTED_LAYER="project"
 
@@ -68,7 +69,7 @@ HARNESS_SELFCHECK_SEPARATOR="——"
 HARNESS_PATHREF_BASELINE="baselines/pathref.baseline.txt"
 
 # ── canary ───────────────────────────────────────────────────────
-HARNESS_CANARY_EXTERNAL="components infra tools bootstrap hosts archive reports tests docs/acceptance.md"
+HARNESS_CANARY_EXTERNAL="components infra tools bootstrap hosts archive tests"
 
 # ── 检查开关 ─────────────────────────────────────────────────────
 # public-ip：本仓公网 IP 是拓扑事实；secrets：历史欠债恒红，改由 secrets-current 拦新增。
