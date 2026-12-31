@@ -30,19 +30,33 @@ PostgreSQL（node3 Pigsty，`10.10.21.172:5432`）→ Debezium → Kafka（本�
 
 删 KafkaConnector CR → 删 slot（`select pg_drop_replication_slot('ecommerce_cdc')`）→ 删 `ecommerce_cdc.*` topic → 清空 `<alias>_v1` 索引（或建新版本索引换 alias）→ 重新 apply source、sink。
 
-## 指标与告警（2026-09-23）
+## 指标与告警（2026-12-31 迁移后更新）
 
-Connect 的 JMX Prometheus Exporter 规则在 `connect-metrics-configmap.yaml`，由 `kafka-connect.yaml` 的 `spec.metricsConfig`
-引用；otel collector `prometheus/kafka` 的 `strimzi-jmx` job 按 Pod 标签 `strimzi.io/kind∈{Kafka,KafkaConnect}` + 端口名 `tcp-prometheus` 抓 :9404。
-关键指标：`kafka_connect_connector_task_status{connector,task,status}`、`debezium_metrics_connected{context="streaming"}`、
-`debezium_metrics_millisecondsbehindsource`（-1 = 空闲无事件）。规则 `components/vmalert/rules/ecommerce-cdc.yml`：
-`CDCConnectTaskNotRunning`(2m) / `CDCDebeziumDisconnected`(3m) / `CDCDebeziumLagHigh`(>5min) / `CDCConnectMetricsMissing`。
-它们**看不见** Connect offset 落后复制槽——那是 `connector_and_driver` 的结构性现象，靠 source 的
-`offset.mismatch.strategy=trust_greater_lsn` 自愈（重启实测不重快照），不做差值告警；完整性靠对账（下节）。
+**当前状态**：Kafka / Connect / ES 已于 2026-12-31 迁到 node5 独立 Docker 容器；原集群内 Strimzi JMX 注入与
+`prometheus/kafka` 的 Pod SD 目标随工作负载删除。node5 `kafka-connect` 容器已重新启用
+`jmx_prometheus_javaagent`（`:9404`，`KAFKA_OPTS=-javaagent:/opt/prometheus-jmx-exporter/jmx_prometheus_javaagent-1.6.0.jar=9404:/opt/kafka-connect/config/connect-metrics.yml`，
+配置文件由本仓 `connect-metrics-configmap.yaml` 的 `connect-metrics-config.yml` 下发到
+node5 `/opt/kafka-connect/config/connect-metrics.yml`），端口已发布 `-p 9404:9404`，云防火墙放行
+`211.144.221.226/32 → 9404`。OTel collector `prometheus/kafka` 的 `kafka-connect-jmx` job 静态抓
+`115.159.84.100:9404`，`components/vmalert/rules/ecommerce-cdc.yml` 的 4 条规则
+（`CDCConnectTaskNotRunning` / `CDCDebeziumDisconnected` / `CDCDebeziumLagHigh` / `CDCConnectMetricsMissing`）
+继续生效；Gatus `cdc-source-task` / `cdc-sink-task` 仍经 ClusterIP 静态 Service 走 node5 Connect REST 做独立合成探针。
 
-两个坑：① jmx_exporter 的 pattern 是 `domain<prop=val, ...><>attr`——域名后是 `<`，写成 `debezium.x:type=` 匹配 0 条；
-② 改 ConfigMap 后 `kubectl delete pod` **不会**让 Strimzi 重渲染 `/opt/kafka/custom-config/metrics-config.json`，
-要 `kubectl -n kafka annotate pod my-connect-cluster-connect-0 strimzi.io/manual-rolling-update=true` 让 operator 滚。
+**坑（node5 重拉 Connect 必看）**：
+1. `connect-distributed.properties` 里 `config.providers.file.param.allowed.paths=/opt/kafka-connect/secrets`，
+   迁移收尾时该目录已被删除；Connect 重启时 `FileConfigProvider` 启动即报
+   `ConfigException: Path /opt/kafka-connect/secrets does not exist` 崩溃循环。必须保留空目录
+   （`mkdir -p /opt/kafka-connect/secrets && chmod 755`）。
+2. 容器是 `bridge` 网络，`:9404` 必须显式 `-p 9404:9404` 发布，否则宿主机/集群抓不到；仅监听容器 IP 不够。
+3. 重建容器前 `docker inspect` 备份到 `/root/kafka-connect-inspect-before-jmx-20261231.json`，
+   原容器 `kafka-connect-bak-jmx-20261231` 保留可回退；CDC_* 凭据经 `--env-file /root/kafka-connect.env`（0600）注入，不落仓库。
+4. Kafka broker 的 `kafka-exporter` 未单独部署（原 exporter 随集群工作负载删除），当前告警规则不依赖 broker 指标。
+
+历史实现（供参考）：本仓 `connect-metrics-configmap.yaml` 的规则由 `kafka-connect.yaml` 的 `spec.metricsConfig`
+引用；otel collector `prometheus/kafka` 的 `strimzi-jmx` job 按 Pod 标签 `strimzi.io/kind∈{Kafka,KafkaConnect}`
++ 端口名 `tcp-prometheus` 抓 :9404。两个坑：① jmx_exporter 的 pattern 是 `domain<prop=val, ...><>attr`——域名后是 `<`，
+写成 `debezium.x:type=` 匹配 0 条；② 改 ConfigMap 后 `kubectl delete pod` **不会**让 Strimzi 重渲染
+`/opt/kafka/custom-config/metrics-config.json`，要 `kubectl -n kafka annotate pod my-connect-cluster-connect-0 strimzi.io/manual-rolling-update=true` 让 operator 滚。
 
 ## 完整性对账（2026-09-23）
 

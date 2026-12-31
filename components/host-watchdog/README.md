@@ -88,6 +88,8 @@ for key in incidents.keys() - seen - held:
 - **Pangolin 站点检查**：`notify.py --pangolin` 按 siteId 生成 `pangolin:<id>` key。
   siteId 8（node0，同 IP 重装成 node5，现 siteId 17）已删除，故其事件条目不会再被刷新。
   siteId 6（Mac）由 `PANGOLIN_IGNORE_SITES=mac` 按精确名称忽略。
+  2026-12-12 边缘迁 node7、12-26 node3 冻结旧 db 清除后，node3 的 `PANGOLIN_DB` 留空；
+  siteId 5/11–18 的旧 `pangolin:*` 事件已在 12-31 用 `retire-check.sh` 清空。站点 online 真值以 node7 为准。
 
 ## 覆盖范围（别再引用旧口径）
 
@@ -97,7 +99,7 @@ for key in incidents.keys() - seen - held:
 |---|---|---|
 | node1 | **已退役** | `host-watchdog.timer` inactive；边缘 11-12 迁 node3。清单检查项全部置空，14 条僵尸事件已用 `retire-check.sh` 清空（备份 `incidents.json.bak-20261125-092044`）。保留 `hosts/node1.env` 只作退役记录 |
 | node2 | 在跑 | `WATCH="minio"`，systemd docker/fail2ban，minio HTTPS 深检 |
-| node3 | 在跑 | 24 容器白名单 + 本地 HTTP + Pangolin 站点，随 11-12 边缘迁移建立 |
+| node3 | 在跑 | 15 个现役容器（业务后端 + 2026-12-31 迁入的 VM/Grafana/Alertmanager/VictoriaTraces）+ 本地 HTTP + newt.service；2026-12-12 边缘迁 node7、12-14 删除边缘容器、12-26 清 Pangolin db 后已移除旧边缘容器与 Pangolin DB 检查 |
 | node4 / node5 | **不部署** | 实测无运行容器、无 watchdog 脚本/单元；`vmalert/cloud-hosts.yml` 的 `host:*` 指标已覆盖主机资源与失联，再装 watchdog 只会重复 |
 | node6 | **不部署** | 只有一个 `lookeke-site` 容器，`docker_stats` 已由 otelcol 上报给 `cloud-hosts.yml` 的容器清单/重启风暴规则；装 watchdog 需要先分发 ntfy 凭据，收益不足以抵消新增故障面 |
 | k1/k2/k3 | — | k1 有 env 但 `WATCH=''`、只查 kubelet；k2/k3 无 env。由集群内 k8s_cluster receiver 覆盖 |

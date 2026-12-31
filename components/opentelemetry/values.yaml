@@ -196,25 +196,14 @@ config:
                 replacement: $1:8880
               - source_labels: [__meta_kubernetes_pod_name]
                 target_label: pod
+          # 2026-12-31 迁移：Alertmanager 已迁 node3（/opt/obs，独立容器，集群内无 Pod）。
+          # observability/alertmanager Service 保留静态 Endpoints → 193.112.22.183:9093，
+          # 继续用 pod SD 会抓不到任何目标，AlertmanagerMetricsMissing 会永久 firing。
           - job_name: alertmanager
             scrape_interval: 30s
             scrape_timeout: 10s
-            kubernetes_sd_configs:
-              - role: pod
-                namespaces:
-                  names: [observability]
-            relabel_configs:
-              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
-                action: keep
-                regex: alertmanager
-              - source_labels: [__meta_kubernetes_pod_phase]
-                action: keep
-                regex: Running
-              - source_labels: [__meta_kubernetes_pod_ip]
-                target_label: __address__
-                replacement: $1:9093
-              - source_labels: [__meta_kubernetes_pod_name]
-                target_label: pod
+            static_configs:
+              - targets: ['alertmanager.observability.svc.cluster.local:9093']
           # alert-bridge(:9099/metrics): ntfy 实际发送、退避抑制和失败计数。
           # Alertmanager 的 webhook 刷新量不等于手机通知量，降噪面板必须以桥的决策指标为准。
           - job_name: alert-bridge
@@ -258,58 +247,27 @@ config:
               - source_labels: [__meta_kubernetes_pod_name]
                 target_label: pod
 
+    # 2026-12-31 迁移：Kafka / Connect 已迁 node5（独立容器），原 StrimziPodSet Pod SD 目标
+    # 不存在。node5 kafka-connect 容器已通过 KAFKA_OPTS 启用 jmx_prometheus_javaagent（:9404，
+    # 规则来自 components/kafka/cdc/connect-metrics-configmap.yaml，落在
+    # /opt/kafka-connect/config/connect-metrics.yml），云防火墙放行 211.144.221.226/32 → 9404；
+    # 此 job 静态抓 node5:9404，继续供给 kafka_connect_* / debezium_* 指标。
+    # Kafka broker 的 kafka-exporter 未单独部署（原 exporter 随集群工作负载删除），
+    # 需要 broker 指标时另行在 node5 起并改 target；当前规则不依赖它。
     prometheus/kafka:
       config:
         scrape_configs:
-          - job_name: kafka-exporter
+          - job_name: kafka-connect-jmx
             scrape_interval: 30s
             scrape_timeout: 10s
-            kubernetes_sd_configs:
-              - role: pod
-                namespaces:
-                  names: [kafka]
-            relabel_configs:
-              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
-                action: keep
-                regex: kafka-exporter
-              - source_labels: [__meta_kubernetes_pod_phase]
-                action: keep
-                regex: Running
-              - source_labels: [__meta_kubernetes_pod_ip]
-                target_label: __address__
-                replacement: $1:9404
-              - source_labels: [__meta_kubernetes_pod_name]
-                target_label: pod
-              - source_labels: [__meta_kubernetes_pod_node_name]
-                target_label: node
-          # Strimzi 注入的 JMX exporter(broker 与 Connect 的 :9404, 端口名 tcp-prometheus)。
-          # 2026-09-23 前只抓 kafka-exporter, broker/Connect 的 metricsConfig 开了却没人来抓。
-          # Connect 侧给出 kafka_connect_connector_task_status 与 debezium_metrics_*(规则见 kafka/cdc/connect-metrics-configmap.yaml)。
-          - job_name: strimzi-jmx
-            scrape_interval: 30s
-            scrape_timeout: 10s
-            kubernetes_sd_configs:
-              - role: pod
-                namespaces:
-                  names: [kafka]
-            relabel_configs:
-              - source_labels: [__meta_kubernetes_pod_label_strimzi_io_kind]
-                action: keep
-                regex: Kafka|KafkaConnect
-              - source_labels: [__meta_kubernetes_pod_container_port_name]
-                action: keep
-                regex: tcp-prometheus
-              - source_labels: [__meta_kubernetes_pod_phase]
-                action: keep
-                regex: Running
-              - source_labels: [__meta_kubernetes_pod_name]
-                target_label: pod
-              - source_labels: [__meta_kubernetes_pod_label_strimzi_io_kind]
-                target_label: strimzi_kind
+            static_configs:
+              - targets: ['115.159.84.100:9404']
 
     # 2026-11-25: Dragonfly 自身指标。现有 gorse 缓存是单实例，之前只靠 Gatus 探活，
     # 命中率/内存/阻塞客户端都不可见。Dragonfly 1.40.1 在 6379 上直接暴露 /metrics，
     # 但启用了 --tls，所以这里必须 scheme=https + insecure_skip_verify（集群内部自签）。
+    # 2026-12-31 迁移：Dragonfly 已迁 node1（114.132.233.129:6379），dragonfly Service
+    # 保留静态 Endpoints；Pod SD 抓不到目标，改为静态抓 Service DNS。
     prometheus/middleware:
       config:
         scrape_configs:
@@ -319,86 +277,49 @@ config:
             scheme: https
             tls_config:
               insecure_skip_verify: true
-            kubernetes_sd_configs:
-              - role: pod
-                namespaces:
-                  names: [dragonfly]
-            relabel_configs:
-              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
-                action: keep
-                regex: dragonfly
-              - source_labels: [__meta_kubernetes_pod_phase]
-                action: keep
-                regex: Running
-              - source_labels: [__meta_kubernetes_pod_ip]
-                target_label: __address__
-                replacement: $1:6379
-              - source_labels: [__meta_kubernetes_pod_name]
-                target_label: pod
-              - source_labels: [__meta_kubernetes_pod_node_name]
-                target_label: node
+            static_configs:
+              - targets: ['dragonfly.dragonfly.svc.cluster.local:6379']
           # MinIO 的 metrics 路径不在默认 /metrics，且默认需要专用 JWT。
           # 2026-11-25 起 MinIO Deployment 设置 MINIO_PROMETHEUS_AUTH_TYPE=public，
           # 仅 ClusterIP :9000 匿名可读；公网 S3/Console 仍由 Pangolin SSO 控制。
+          # 2026-12-31 迁移：MinIO 已迁 node6，minio-service Service 为静态 Endpoints。
           - job_name: minio
             metrics_path: /minio/v2/metrics/cluster
             scrape_interval: 30s
             scrape_timeout: 10s
             static_configs:
               - targets: ['minio-service.minio.svc.cluster.local:9000']
-          # 2026-11-25: elasticsearch-exporter 组件，只在集群内 :9114 暴露。
+          # 2026-12-31 迁移：ES 已迁 node5，原集群内 elasticsearch-exporter Deployment 删除；
+          # 现由 node5 同机容器提供 :9114（quay.io/prometheuscommunity/elasticsearch-exporter
+          # v1.11.0，--es.uri=http://elastic:<ES_PASSWORD>@127.0.0.1:9200，密码注入 ES_PASSWORD 环境变量，host 网络），
+          # 云防火墙放行 211.144.221.226/32 → 9114；这里静态抓取恢复 middleware-elasticsearch 规则。
           - job_name: elasticsearch-exporter
             scrape_interval: 30s
             scrape_timeout: 10s
             static_configs:
-              - targets: ['elasticsearch-exporter.elasticsearch.svc.cluster.local:9114']
+              - targets: ['115.159.84.100:9114']
 
     # 2026-11-25: VictoriaLogs / VictoriaTraces 自身指标。此前 VM 里查不到
     # vl_bytes_ingested_total / vt_bytes_ingested_total, 导致「日志/链路真的写进去了吗」
     # 只能靠 Gatus 直连后端查一次 —— 而 Gatus 进程活着不等于持续入库。
     # 这两个 job 只抓后端自身 /metrics, 不经 OTLP 写入链, 因此可作独立的写入证据:
     # 若 collector 的 OTLP exporter 挂了, 这两个计数会停止增长, vmalert 立即红。
+    # 2026-12-31 迁移：VL 已迁 node1、VT 已迁 node3，集群内对应 Pod 已删除；两个 Service
+    # 保留静态 Endpoints（logging/vl-victoria-logs-single-server、observability/victoria-traces），
+    # 改静态抓 Service DNS（headless 返回云主机 IP）。
     prometheus/victoria:
       config:
         scrape_configs:
           - job_name: victorialogs
             scrape_interval: 30s
             scrape_timeout: 10s
-            kubernetes_sd_configs:
-              - role: pod
-                namespaces:
-                  names: [logging]
-            relabel_configs:
-              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
-                action: keep
-                regex: victoria-logs-single
-              - source_labels: [__meta_kubernetes_pod_phase]
-                action: keep
-                regex: Running
-              - source_labels: [__meta_kubernetes_pod_ip]
-                target_label: __address__
-                replacement: $1:9428
-              - source_labels: [__meta_kubernetes_pod_name]
-                target_label: pod
+            static_configs:
+              - targets: ['vl-victoria-logs-single-server.logging.svc.cluster.local:9428']
           - job_name: victoriatraces
             scrape_interval: 30s
             scrape_timeout: 10s
-            kubernetes_sd_configs:
-              - role: pod
-                namespaces:
-                  names: [observability]
-            relabel_configs:
-              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
-                action: keep
-                regex: vt-single
-              - source_labels: [__meta_kubernetes_pod_phase]
-                action: keep
-                regex: Running
-              - source_labels: [__meta_kubernetes_pod_ip]
-                target_label: __address__
-                replacement: $1:10428
-              - source_labels: [__meta_kubernetes_pod_name]
-                target_label: pod
+            static_configs:
+              - targets: ['victoria-traces.observability.svc.cluster.local:10428']
 
 resources:
   requests:

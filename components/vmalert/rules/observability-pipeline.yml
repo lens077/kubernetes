@@ -28,7 +28,7 @@ groups:
         labels: { severity: critical, category: observability }
         annotations:
           summary: vmalert 向 Alertmanager 发送告警失败
-          description: 最近 10 分钟有发送错误且未恢复。检查 observability/alertmanager StatefulSet 与 vmalert 的 -notifier.url。此时所有告警都到不了手机。
+          description: 最近 10 分钟有发送错误且未恢复。Alertmanager 已于 2026-12-31 迁至 node3（observability/alertmanager Service 为静态 Endpoints）；检查 node3 上 alertmanager 容器、:9093 可达性与 vmalert 的 -notifier.url。此时所有告警都到不了手机。
 
       - alert: VMAlertRemoteWriteErrors
         # remoteWrite 断了 ALERTS_FOR_STATE 就写不回 VM, AlertFiringTooLong 元规则失效, vmalert 重启后 for 状态也丢。
@@ -55,7 +55,7 @@ groups:
         labels: { severity: warning, category: observability }
         annotations:
           summary: 抓不到 Alertmanager 指标
-          description: 连续 10 分钟没有 alertmanager_build_info。检查 otel collector 的 alertmanager 抓取 job 与 Alertmanager Pod。
+          description: 连续 10 分钟没有 alertmanager_build_info。检查 otel collector 的 alertmanager job（静态抓 observability/alertmanager:9093 → node3）与 node3 上 alertmanager 容器。
 
       - alert: AlertBridgeMetricsMissing
         # 计数器从启动起导出零值；状态或决策指标缺失都不能当成零失败。
@@ -111,7 +111,7 @@ groups:
         labels: { severity: warning, category: observability, notification_class: ticket }
         annotations:
           summary: 抓不到 VictoriaLogs 自身指标
-          description: 连续 10 分钟没有 vl_bytes_ingested_total。检查 prometheus/victoria scrape job 与 VL Pod；此时下面的写入停摆规则也会失去依据。
+          description: 连续 10 分钟没有 vl_bytes_ingested_total。VictoriaLogs 已于 2026-12-31 迁至 node1；检查 prometheus/victoria 的 victorialogs job（静态抓 logging/vl-victoria-logs-single-server:9428 → node1）与 node1 上 victoria-logs 容器；此时下面的写入停摆规则也会失去依据。
 
       - alert: VictoriaLogsIngestionStalled
         # or vector(0) 让「series 完全消失」也判为停摆, 而不是静默无数据。
@@ -120,7 +120,7 @@ groups:
         labels: { severity: critical, category: observability, notification_class: page }
         annotations:
           summary: VictoriaLogs 连续 20 分钟没有新日志写入
-          description: 检查 Vector/OTel 到 VL 的写入路径、VL PVC 水位与 /insert/jsonline 错误计数；Gatus 的 victorialogs-log-ingestion 探针应同时变红。
+          description: 检查 Vector/OTel 到 VL（node1）的写入路径、node1 磁盘水位与 /insert/jsonline 错误计数；Gatus 的 victorialogs-log-ingestion 探针应同时变红。
 
       - alert: VictoriaTracesMetricsMissing
         expr: 'absent(vt_bytes_ingested_total) == 1'
@@ -128,7 +128,7 @@ groups:
         labels: { severity: warning, category: observability, notification_class: ticket }
         annotations:
           summary: 抓不到 VictoriaTraces 自身指标
-          description: 连续 10 分钟没有 vt_bytes_ingested_total。检查 prometheus/victoria scrape job 与 VT Pod。
+          description: 连续 10 分钟没有 vt_bytes_ingested_total。VictoriaTraces 已于 2026-12-31 迁至 node3；检查 prometheus/victoria 的 victoriatraces job（静态抓 observability/victoria-traces:10428 → node3）与 node3 上 victoria-traces 容器。
 
       - alert: VictoriaTracesIngestionStalled
         expr: '(sum(increase(vt_bytes_ingested_total[10m])) or vector(0)) == 0'
@@ -136,4 +136,4 @@ groups:
         labels: { severity: critical, category: observability, notification_class: page }
         annotations:
           summary: VictoriaTraces 连续 20 分钟没有新 span 写入
-          description: 检查应用 OTLP/HTTP 到 collector、collector 的 victoriatraces exporter 与 VT PVC；Gatus 的 victoriatraces-span-ingestion 探针应同时变红。
+          description: 检查应用 OTLP/HTTP 到 collector、collector 的 victoriatraces exporter 与 node3 上 VT 实例；Gatus 的 victoriatraces-span-ingestion 探针应同时变红。

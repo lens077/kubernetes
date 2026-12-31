@@ -1,12 +1,12 @@
 # 中间件：Dragonfly（2026-11-25 新增）
 #
-# 数据来源：opentelemetry 组件 values.yaml 的 prometheus/middleware receiver，
-# 直接抓 dragonfly StatefulSet 自身的 :6379/metrics（TLS 自签，仅集群内）。
-# 指标名按 Dragonfly 1.40.1 现场输出核对过，不是照抄 Redis exporter。
+# 数据来源：opentelemetry 组件 values.yaml 的 prometheus/middleware receiver。
+# 2026-12-31 迁移后 Dragonfly 实例在 node1（114.132.233.129:6379），集群内 dragonfly
+# Service 保留静态 Endpoints，prometheus/middleware 的 dragonfly job 静态抓 Service DNS
+# （TLS 自签，insecure_skip_verify）。指标名按 Dragonfly 1.40.1 现场输出核对过，不是照抄 Redis exporter。
 #
-# ⚠️ 本文件目前只覆盖 Dragonfly。MinIO 的 /minio/v2/metrics/cluster 需要 MinIO 专用
-# JWT（不是 basic auth），Elasticsearch 没装 exporter，两者都还没进 VM；
-# 不要因为「文件叫 middleware」就以为中间件全覆盖。
+# ⚠️ MinIO 在 middleware-minio.yml（node6 静态 Endpoints）；Elasticsearch 的 exporter 已随
+# 2026-12-31 迁移删除，其规则已下线（见 rules/README），不要以为 middleware 全覆盖。
 # ⚠️ 每条规则都必须有 for:。
 groups:
   - name: middleware-dragonfly
@@ -20,7 +20,7 @@ groups:
         labels: { severity: warning, category: middleware, notification_class: ticket }
         annotations:
           summary: Dragonfly 指标停止写入 VictoriaMetrics
-          description: '连续 15 分钟收不到 dragonfly_connected_clients。检查 otel collector 的 prometheus/middleware receiver、dragonfly Pod 与 :6379/metrics；此时本文件其余规则已失效。'
+          description: '连续 15 分钟收不到 dragonfly_connected_clients。检查 otel collector 的 prometheus/middleware 的 dragonfly job（静态抓 dragonfly.dragonfly.svc:6379 → node1）、node1 上 dragonfly 容器与 :6379/metrics；此时本文件其余规则已失效。'
 
       - alert: DragonflyBlockedClients
         # 客户端被阻塞通常意味着单线程事件循环被慢命令或大 key 卡住。

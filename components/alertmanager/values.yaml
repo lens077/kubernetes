@@ -41,7 +41,11 @@ config:
     - name: 'null'
     - name: alert-bridge
       webhook_configs:
-        - url: http://alert-bridge.observability.svc.cluster.local:9099/alerts
+        # 2026-12-31 Alertmanager 已迁至 node3 独立容器（/opt/obs，集群内 observability/alertmanager
+        # Service 为静态 Endpoints → 193.112.22.183:9093）。node3 宿主机解析不了集群 Service，
+        # webhook 改走 node7 Pangolin TCP 30006（云防火墙仅放行源 193.112.22.183/32）。
+        # node3 /opt/obs/config/alertmanager.yml 同步保持 repeat_interval: 15m（见下方 10-22 说明）。
+        - url: http://106.55.46.23:30006/alerts
           send_resolved: true
           max_alerts: 0             # 保留完整成员供持久episode恢复；桥负责限制手机正文大小
   inhibit_rules:

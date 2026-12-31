@@ -62,6 +62,19 @@ chart `victoria-metrics-alert` 0.47.0（app v1.150.0）
 
 三条规则均带 `dashboard` 和 `runbook_url`，指向公网 Grafana 的 `ntfy-alerting-overview` 及其排查说明面板。同链路故障可能阻断这些通知，外部独立 dead-man 仍须另行建设。发布失败不要通过删除状态 PVC 处理，也不要把 token 输出到日志。
 
+## 2026-12-31 集群组件迁移后的规则调整
+
+- 集群内中间件/观测后端迁至云主机后，OTel `prometheus/middleware`、`prometheus/victoria` 与 `prometheus/kafka`
+  的抓取目标从 Pod SD 改为静态目标：`alertmanager.observability.svc:9093`（node3）、
+  `dragonfly.dragonfly.svc:6379`（node1，https 自签）、`vl-victoria-logs-single-server.logging.svc:9428`（node1）、
+  `victoria-traces.observability.svc:10428`（node3）、`minio-service.minio.svc:9000`（node6）；
+  `kafka-connect-jmx` → `115.159.84.100:9404`（node5 Connect javaagent）、
+  `elasticsearch-exporter` → `115.159.84.100:9114`（node5 同机 exporter 容器）。
+- `middleware-elasticsearch.yml`（4 条）与 `ecommerce-cdc.yml` 的 4 条 Connect JMX 规则
+  （`CDCConnectTaskNotRunning` / `CDCDebeziumDisconnected` / `CDCDebeziumLagHigh` / `CDCConnectMetricsMissing`）
+  随 node5 exporter/javaagent 恢复后重新启用；ES 进程存活另由 Gatus `elasticsearch` 端点（401）覆盖，
+  CDC task 状态另由 Gatus `cdc-source-task`/`cdc-sink-task` 覆盖。
+
 ## 云主机规则
 
 `rules/host-recording.yml` 是全部主机资源口径的共享来源，清单在 `hosts/observability/hosts.json`。`rules/cloud-hosts.yml` 的 `host-resources` 组已覆盖云主机和 K8s 节点：失联、整组中断、CPU、内存、信号缺失及归属 vmalert 的磁盘；旧 CloudHost 资源规则不再并行评估。`cloud-hosts-telemetry` 保留云主机日志链路半故障检测。磁盘按清单 `disk_alert_owner` 与 host-watchdog 分工，不重复通知。指标、缺失语义、测试和迁移顺序见 [共享主机指标契约](README-host-metrics.md)。

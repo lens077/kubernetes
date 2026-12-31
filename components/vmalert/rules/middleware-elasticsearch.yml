@@ -1,9 +1,10 @@
 # 中间件：Elasticsearch（2026-11-25 新增）
 #
-# 数据来源：components/elasticsearch-exporter（prometheuscommunity/elasticsearch-exporter v1.7.0）
-# 通过 ES 超级用户密码从 /_cluster/stats 读取，只在集群内 ClusterIP:9114 暴露；
-# OTel Collector 的 prometheus/middleware receiver 抓取后写入 VictoriaMetrics。
-# 指标名按 v1.7.0 现场输出核对；cluster_health_status 带 color label，值 1 表示该颜色命中。
+# 数据来源：elasticsearch-exporter v1.11.0（prometheuscommunity/elasticsearch-exporter）
+# 通过 ES 超级用户密码从 /_cluster/stats 读取。2026-12-31 迁移后 ES 与 exporter 均在 node5：
+# exporter 以独立容器跑在 node5 host 网络 :9114，云防火墙只放行集群 egress 211.144.221.226/32；
+# OTel Collector 的 prometheus/middleware 的 elasticsearch-exporter job 静态抓 115.159.84.100:9114
+# 后写入 VictoriaMetrics。指标名按 v1.11.0 现场输出核对；cluster_health_status 带 color label，值 1 表示该颜色命中。
 #
 # ⚠️ 每条规则都必须有 for:。
 groups:
@@ -16,7 +17,7 @@ groups:
         labels: { severity: warning, category: middleware, notification_class: ticket }
         annotations:
           summary: Elasticsearch 指标停止写入 VictoriaMetrics
-          description: '连续 15 分钟收不到 elasticsearch_cluster_health_status。检查 otel collector 的 prometheus/middleware receiver、elasticsearch-exporter Deployment 与 ES /_cluster/stats；此时本文件其余规则已失效。'
+          description: '连续 15 分钟收不到 elasticsearch_cluster_health_status。检查 otel collector 的 prometheus/middleware 的 elasticsearch-exporter job（静态抓 115.159.84.100:9114）、node5 上 elasticsearch-exporter 容器与 ES /_cluster/stats；此时本文件其余规则已失效。'
 
       - alert: ElasticsearchClusterRed
         expr: 'elasticsearch_cluster_health_status{color="red"} == 1'
@@ -25,7 +26,7 @@ groups:
         labels: { severity: critical, category: middleware, notification_class: page }
         annotations:
           summary: Elasticsearch 集群持续 RED
-          description: '主分片缺失，搜索写入均可能失败。先看 elasticsearch_cluster_health_unassigned_shards 与 ES 日志；当前是单节点单副本，RED 通常意味着节点或磁盘不可用。'
+          description: '主分片缺失，搜索写入均可能失败。先看 elasticsearch_cluster_health_unassigned_shards 与 node5 上 ES 容器日志；当前是单节点单副本，RED 通常意味着节点或磁盘不可用。'
 
       - alert: ElasticsearchClusterYellow
         expr: 'elasticsearch_cluster_health_status{color="yellow"} == 1'

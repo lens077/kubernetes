@@ -380,13 +380,9 @@ endpoints:
     client: {timeout: 10s, ignore-redirect: true}
     conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 720h"]
     alerts: [{type: custom, failure-threshold: 3, success-threshold: 2}]
-  - name: lyrapass-site
-    group: product-sites
-    url: https://lyrapass.apikv.com/
-    interval: 5m
-    client: {timeout: 10s, ignore-redirect: true}
-    conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 720h"]
-    alerts: [{type: custom, failure-threshold: 3, success-threshold: 2}]
+  # 2026-12-31: lyrapass-site 探针删除——lyrapass.apikv.com 已无站点容器/路由（node7 返回 404，
+  # 16:52 清理 dynamic_config 时移除 lyrapass-site-router），保留只会在 product-sites 永久红；
+  # 恢复站点时连同 Pangolin 资源/DNS 一起加回本探针。与上方 mcm-site 同理。
   - name: blog
     group: product-sites
     url: https://blog.apikv.com/

@@ -40,6 +40,9 @@ groups:
           description: 检查 cnpg pg-main 的 metrics 端口是否被 otel/VM 抓取, 以及槽 ecommerce_cdc 是否还存在。
 
       # ---- 2026-09-23 起来自 Connect JMX exporter(kafka/cdc/connect-metrics-configmap.yaml) 的直接信号 ----
+      # 2026-12-31 迁移：Connect 已迁 node5 独立容器，容器以 KAFKA_OPTS 启用 jmx_prometheus_javaagent :9404
+      # （配置 /opt/kafka-connect/config/connect-metrics.yml 由仓库 connect-metrics-configmap.yaml 下发），
+      # OTel prometheus/kafka 的 kafka-connect-jmx job 静态抓 115.159.84.100:9404。以下 4 条规则恢复生效。
       # 背景: 同日 broker 滚动后 Debezium task FAILED 而 connector 仍 RUNNING, 上面 CDCSlotInactive 要等槽失活 10 分钟
       # 才响。这两条直接看 task 状态和 Debezium 与源库的连接, 持续 10 分钟才通知，允许短时自愈；也覆盖「task 活着但没连上源」。
       - alert: CDCConnectTaskNotRunning
@@ -51,8 +54,9 @@ groups:
         annotations:
           summary: 'Connect task {{ $labels.connector }}/{{ $labels.task }} 状态 {{ $labels.status }}'
           description: >-
-            kubectl -n kafka get kafkaconnector {{ $labels.connector }} -o jsonpath='{.status.connectorStatus.tasks[0].trace}';
-            source 使用 snapshot.mode=initial + offset.mismatch.strategy=trust_greater_lsn；位点不匹配不会自动全量重快照。先查 Connect 日志与 PG slot/offset，再判断是否需要人工恢复。
+            curl -s http://115.159.84.100:8083/connectors/{{ $labels.connector }}/status | jq .tasks；
+            在 node5 docker logs kafka-connect 查 Connect 日志；source 使用 snapshot.mode=initial + offset.mismatch.strategy=trust_greater_lsn，
+            位点不匹配不会自动全量重快照。先查 PG slot/offset，再判断是否需要人工恢复（Gatus cdc-source-task/cdc-sink-task 同步覆盖 task 状态）。
       - alert: CDCDebeziumDisconnected
         # Debezium streaming 上下文与 PG 复制流断开(Connected=0)。task 可能仍 RUNNING(在重试), 但事件在积压。
         expr: 'debezium_metrics_connected{context="streaming"} == 0'
@@ -61,7 +65,7 @@ groups:
         labels: { severity: critical, category: cdc }
         annotations:
           summary: 'Debezium {{ $labels.server }} 与 PG 复制流断开'
-          description: 看 pg-main 是否切主/重启, 槽 ecommerce_cdc 是否还在; kubectl -n kafka logs my-connect-cluster-connect-0 | grep -i replication
+          description: 看 pg-main 是否切主/重启, 槽 ecommerce_cdc 是否还在; node5 docker logs kafka-connect --since 10m | grep -i replication
       - alert: CDCDebeziumLagHigh
         # 位点落后源库超过 5 分钟。-1 表示空闲无事件(不告警), 所以要 > 0 过滤。
         expr: 'debezium_metrics_millisecondsbehindsource{context="streaming"} > 300000'
@@ -70,15 +74,15 @@ groups:
         labels: { severity: warning, category: cdc }
         annotations:
           summary: 'Debezium {{ $labels.server }} 落后源库 {{ $value | humanizeDuration }}'
-          description: 看 Connect CPU/内存与 Kafka broker 是否在滚动; 持续增长说明消费不过来。
+          description: 看 node5 上 Connect CPU/内存与 Kafka broker 是否在滚动; 持续增长说明消费不过来。
       - alert: CDCConnectMetricsMissing
-        # 新指标断了(Connect 没了 javaagent / 抓取 job 掉了), 上面三条会静默变绿。
+        # 新指标断了(node5 Connect 没了 javaagent / 抓取 job 掉了), 上面三条会静默变绿。
         expr: 'absent(kafka_connect_connector_task_status{connector="ecommerce-postgres-source"}) == 1'
         for: 15m
         labels: { severity: warning, category: cdc }
         annotations:
           summary: 'Connect JMX 指标缺失, task 级 CDC 告警已失效'
-          description: 检查 KafkaConnect CR 的 metricsConfig、Pod 端口 tcp-prometheus、otel prometheus/kafka 的 strimzi-jmx job。
+          description: 检查 node5 kafka-connect 容器 KAFKA_OPTS javaagent(:9404)、/opt/kafka-connect/config/connect-metrics.yml、云防火墙 9404 与 otel prometheus/kafka 的 kafka-connect-jmx job。
 
       # ---- 完整性对账(2026-09-23): 两头直接比, 给 offset.mismatch.strategy=trust_greater_lsn 的「信任槽」兜底 ----
       # PG 侧 cnpg_cdc_rows_count 来自 CNPG custom query(kafka/cdc/reconcile/), ES 侧 cdc_es_docs_count 由 CronJob 每 5 分钟推进 VM。
